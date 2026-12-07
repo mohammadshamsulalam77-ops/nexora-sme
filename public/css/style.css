@@ -267,7 +267,7 @@ input:focus, select:focus { outline: none; border-color: var(--orange); }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 th {
-  text-align: right;
+  text-align: left;
   background: var(--blue-50);
   color: var(--blue-800);
   padding: 10px 12px;
