@@ -1,0 +1,395 @@
+:root {
+  --blue-900: #061a42;
+  --blue-800: #0a2461;
+  --blue-700: #0d3183;
+  --blue-600: #123f9e;
+  --blue-100: #dce6f7;
+  --blue-50: #eef3fb;
+  --orange: #ff7000;
+  --orange-dark: #e05e00;
+  --orange-100: #ffe8d6;
+  --green: #15803d;
+  --red: #dc2626;
+  --text: #1e293b;
+  --muted: #64748b;
+  --border: #dbe3ee;
+  --bg: #f4f7fc;
+  --white: #ffffff;
+  --radius: 12px;
+  --shadow: 0 2px 12px rgba(10, 36, 97, 0.08);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+.hidden { display: none !important; }
+.orange { color: var(--orange); }
+.error { color: var(--red); margin-top: 10px; font-size: 14px; }
+
+/* ---------- বাটন ---------- */
+.btn {
+  border: none;
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 15px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.05s;
+  font-weight: 600;
+}
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--orange); color: #fff; }
+.btn-primary:hover { background: var(--orange-dark); }
+.btn-blue { background: var(--blue-800); color: #fff; }
+.btn-blue:hover { background: var(--blue-700); }
+.btn-green { background: var(--green); color: #fff; }
+.btn-ghost { background: transparent; color: var(--blue-800); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--blue-50); }
+.btn-danger { background: #fee2e2; color: var(--red); }
+.btn-danger:hover { background: #fecaca; }
+.btn-sm { padding: 5px 12px; font-size: 13px; }
+.btn-block { width: 100%; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- লগইন ---------- */
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--blue-900) 0%, var(--blue-800) 55%, var(--blue-600) 100%);
+  padding: 20px;
+}
+.login-card {
+  background: var(--white);
+  border-radius: 16px;
+  padding: 40px 36px 24px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.login-logo { width: 72px; height: 72px; margin-bottom: 12px; }
+.login-card h1 { font-size: 26px; color: var(--blue-800); }
+.login-sub { color: var(--muted); margin: 6px 0 24px; font-size: 14px; }
+.login-card form { text-align: right; }
+.login-card label { display: block; font-size: 14px; margin: 12px 0 5px; font-weight: 600; color: var(--blue-800); }
+.login-card input {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+  direction: ltr;
+  text-align: left;
+}
+.login-card input:focus { outline: none; border-color: var(--orange); }
+.login-card .btn { margin-top: 22px; }
+.login-contact {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.login-contact a { color: var(--blue-700); text-decoration: none; }
+.login-contact a:hover { text-decoration: underline; }
+.footer a { color: var(--blue-700); text-decoration: none; }
+.footer a:hover { text-decoration: underline; }
+.topbar-logo { border-radius: 8px; }
+.login-logo { border-radius: 12px; }
+
+/* ---------- টপবার ---------- */
+.topbar {
+  background: var(--blue-800);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 22px;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  flex-wrap: wrap;
+}
+.topbar-brand { display: flex; align-items: center; gap: 10px; }
+.topbar-logo { width: 38px; height: 38px; }
+.topbar-title { font-weight: 700; font-size: 17px; }
+.topbar-shop { font-size: 12px; color: #b8c7e8; }
+.topnav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.topnav button {
+  background: transparent;
+  color: #cfdcf5;
+  border: none;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+  cursor: pointer;
+  font-weight: 600;
+}
+.topnav button.active { background: var(--orange); color: #fff; }
+.topnav button:hover:not(.active) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.topbar-user { display: flex; align-items: center; gap: 12px; font-size: 14px; color: #cfdcf5; }
+.topbar-user .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.topbar-user .btn-ghost:hover { background: rgba(255, 255, 255, 0.12); }
+
+/* ---------- মূল কনটেন্ট ---------- */
+main { padding: 22px; max-width: 1200px; margin: 0 auto; width: 100%; }
+
+.card {
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px;
+  margin-bottom: 20px;
+}
+.card h2 { font-size: 19px; color: var(--blue-800); margin-bottom: 14px; }
+.card h3 { font-size: 16px; color: var(--blue-800); margin-bottom: 10px; }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  border-right: 4px solid var(--orange);
+}
+.stat-card.blue { border-right-color: var(--blue-800); }
+.stat-card.green { border-right-color: var(--green); }
+.stat-card.red { border-right-color: var(--red); }
+.stat-label { font-size: 13px; color: var(--muted); }
+.stat-value { font-size: 22px; font-weight: 700; color: var(--blue-800); margin-top: 4px; }
+.stat-value.good { color: var(--green); }
+.stat-value.bad { color: var(--red); }
+
+/* ---------- ফর্ম ---------- */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+label { display: block; font-size: 13.5px; font-weight: 600; color: var(--blue-800); margin-bottom: 5px; }
+input, select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+  background: var(--white);
+}
+input:focus, select:focus { outline: none; border-color: var(--orange); }
+.form-actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- টেবিল ---------- */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th {
+  text-align: right;
+  background: var(--blue-50);
+  color: var(--blue-800);
+  padding: 10px 12px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+tr:hover td { background: #fafcff; }
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.badge-green { background: #dcfce7; color: var(--green); }
+.badge-red { background: #fee2e2; color: var(--red); }
+.badge-blue { background: var(--blue-100); color: var(--blue-700); }
+.badge-orange { background: var(--orange-100); color: var(--orange-dark); }
+
+/* ---------- POS / বিক্রি ---------- */
+.pos-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 900px) { .pos-grid { grid-template-columns: 1fr; } }
+
+.barcode-box {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.barcode-box input { flex: 1; font-size: 16px; letter-spacing: 1px; }
+
+.search-results {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.search-result-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.search-result-row:hover { background: var(--blue-50); }
+.search-result-row:last-child { border-bottom: none; }
+
+.cart-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+.cart-item-name { flex: 1; font-size: 14.5px; }
+.cart-item-name small { color: var(--muted); display: block; }
+.cart-item input {
+  width: 70px;
+  padding: 6px 8px;
+  text-align: center;
+  direction: ltr;
+}
+.cart-remove { background: none; border: none; color: var(--red); cursor: pointer; font-size: 17px; }
+
+.cart-total {
+  display: flex;
+  justify-content: space-between;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--blue-800);
+  padding: 14px 0;
+  border-bottom: 2px solid var(--blue-800);
+  margin-bottom: 14px;
+}
+.sale-type { display: flex; gap: 10px; margin-bottom: 14px; }
+.sale-type button {
+  flex: 1;
+  padding: 11px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--white);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--muted);
+}
+.sale-type button.active-cash { border-color: var(--green); color: var(--green); background: #f0fdf4; }
+.sale-type button.active-due { border-color: var(--orange); color: var(--orange-dark); background: #fff7ed; }
+
+/* ---------- ভাষা টগল ---------- */
+.lang-toggle {
+  display: inline-flex;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.lang-toggle button {
+  padding: 7px 16px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+  color: var(--blue-800);
+}
+.lang-toggle button.active { background: var(--orange); color: #fff; }
+.lang-toggle.on-dark { border-color: rgba(255, 255, 255, 0.35); margin-bottom: 0; }
+.lang-toggle.on-dark button { color: #cfdcf5; }
+.lang-toggle.on-dark button.active { background: var(--orange); color: #fff; }
+
+/* ---------- মোডাল ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 26, 66, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 20px;
+}
+.modal-card {
+  background: var(--white);
+  border-radius: 14px;
+  padding: 22px;
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.modal-close {
+  background: none;
+  border: none;
+  font-size: 18px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+#scan-video {
+  width: 100%;
+  border-radius: 10px;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.scan-status { margin-top: 10px; font-size: 14px; color: var(--blue-700); }
+.scan-hint { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- টোস্ট ---------- */
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--blue-900);
+  color: #fff;
+  padding: 12px 24px;
+  border-radius: 10px;
+  font-size: 15px;
+  z-index: 200;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  max-width: 90vw;
+}
+.toast.err { background: var(--red); }
+
+/* ---------- ফুটার ---------- */
+.footer {
+  text-align: center;
+  padding: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.section-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+.section-row h2 { margin-bottom: 0; }

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>নেক্সোরা এসএমই — ছোট ব্যবসার হিসাব</title>
+  <link rel="icon" href="/img/logo.jpg" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+  <!-- লগইন -->
+  <div id="login-view" class="login-wrap hidden">
+    <div class="login-card">
+      <img src="/img/logo.jpg" alt="নেক্সোরা লোগো" class="login-logo" />
+      <h1><span data-i18n="brandNexora"></span> <span class="orange" data-i18n="brandSME"></span></h1>
+      <p class="login-sub" data-i18n="loginSubtitle"></p>
+      <div class="lang-toggle" id="lang-login"></div>
+      <form id="login-form">
+        <label data-i18n="username"></label>
+        <input type="text" id="login-username" autocomplete="username" required />
+        <label data-i18n="password"></label>
+        <input type="password" id="login-password" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary btn-block" data-i18n="loginBtn"></button>
+      </form>
+      <p id="login-error" class="error hidden"></p>
+      <div class="login-contact">
+        <span data-i18n="contactCompany"></span>
+        <span><a href="mailto:mailtonexoratechnologies@gmail.com">mailtonexoratechnologies@gmail.com</a></span>
+        <span><a href="tel:+8801711458289">01711458289</a> <span data-i18n="callWhatsapp"></span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- মূল অ্যাপ -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="/img/logo.jpg" alt="লোগো" class="topbar-logo" />
+        <div>
+          <div class="topbar-title"><span data-i18n="brandNexora"></span> <span class="orange" data-i18n="brandSME"></span></div>
+          <div class="topbar-shop" id="topbar-shop"></div>
+        </div>
+      </div>
+      <nav class="topnav" id="main-nav"></nav>
+      <div class="lang-toggle on-dark" id="lang-top"></div>
+      <div class="topbar-user">
+        <span id="topbar-username"></span>
+        <button id="logout-btn" class="btn btn-ghost btn-sm">লগআউট</button>
+      </div>
+    </header>
+
+    <main id="main"></main>
+
+    <footer class="footer">
+      <span>© <span data-i18n="contactCompany"></span></span>
+      <span><a href="mailto:mailtonexoratechnologies@gmail.com">mailtonexoratechnologies@gmail.com</a></span>
+      <span><a href="https://wa.me/8801711458289" target="_blank" rel="noopener">01711458289</a> (কল ও WhatsApp)</span>
+    </footer>
+  </div>
+
+  <!-- বারকোড স্ক্যানার মোডাল -->
+  <div id="scan-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="scanTitle"></h3>
+        <button class="modal-close" id="scan-close">✕</button>
+      </div>
+      <video id="scan-video" playsinline muted></video>
+      <p id="scan-status" class="scan-status" data-i18n="scanStarting"></p>
+      <p class="scan-hint" data-i18n="scanHint"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/js/i18n.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

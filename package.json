@@ -1,0 +1,13 @@
+{
+  "name": "nexora-sme",
+  "version": "1.0.0",
+  "description": "নেক্সোরা এসএমই — ছোট ব্যবসার জন্য বিক্রি, স্টক, বাকি খাতা ও হিসাব ব্যবস্থাপনা",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

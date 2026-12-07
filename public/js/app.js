@@ -1,0 +1,889 @@
+'use strict';
+
+/* ---------------- সহায়ক ---------------- */
+
+const $ = (sel) => document.querySelector(sel);
+const api = async (url, options = {}) => {
+  const token = localStorage.getItem('nexora_token');
+  const res = await fetch(url, {
+    method: options.method || 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {})
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && !url.includes('/login')) {
+      logout();
+    }
+    const err = new Error(data.error || 'SERVER_ERROR');
+    err.params = data.params;
+    throw err;
+  }
+  return data;
+};
+
+function toast(msg, isErr = false) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.toggle('err', isErr);
+  el.classList.remove('hidden');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.add('hidden'), 3000);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+/* ---------------- স্টেট ---------------- */
+
+let me = null;
+let products = [];
+let customers = [];
+let cart = [];
+let saleType = 'cash';
+let currentTab = 'shops';
+
+/* ---------------- লগইন / লগআউট ---------------- */
+
+function logout() {
+  api('/api/logout', { method: 'POST' }).catch(() => {});
+  localStorage.removeItem('nexora_token');
+  me = null;
+  stopScanner();
+  showLogin();
+}
+
+function showLogin() {
+  $('#login-view').classList.remove('hidden');
+  $('#app-view').classList.add('hidden');
+  $('#login-error').classList.add('hidden');
+}
+
+async function checkSession() {
+  try {
+    me = await api('/api/me');
+    enterApp();
+  } catch (err) {
+    showLogin();
+  }
+}
+
+function enterApp() {
+  $('#login-view').classList.add('hidden');
+  $('#app-view').classList.remove('hidden');
+  $('#topbar-username').textContent = me.username;
+  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
+  buildNav();
+  navigate(me.role === 'owner' ? 'shops' : 'dashboard');
+}
+
+function buildNav() {
+  const nav = $('#main-nav');
+  nav.innerHTML = '';
+  const tabs = me.role === 'owner'
+    ? [['shops', 'navShops'], ['newshop', 'navNewShop']]
+    : [
+        ['dashboard', 'navDashboard'],
+        ['pos', 'navPos'],
+        ['products', 'navProducts'],
+        ['customers', 'navCustomers'],
+        ['sales', 'navSales']
+      ];
+  for (const [id, key] of tabs) {
+    const btn = document.createElement('button');
+    btn.textContent = t(key);
+    btn.dataset.tab = id;
+    btn.addEventListener('click', () => navigate(id));
+    nav.appendChild(btn);
+  }
+}
+
+function navigate(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.topnav button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  renderCurrent();
+}
+
+function renderCurrent(keepCart = false) {
+  cart = keepCart ? cart : (currentTab === 'pos' ? cart : []);
+  if (currentTab === 'shops') renderShops();
+  else if (currentTab === 'newshop') renderNewShop();
+  else if (currentTab === 'dashboard') renderDashboard();
+  else if (currentTab === 'pos') renderPOS(keepCart);
+  else if (currentTab === 'products') renderProducts();
+  else if (currentTab === 'customers') renderCustomers();
+  else if (currentTab === 'sales') renderSales();
+}
+
+window.onLangChange = () => {
+  if (!me) {
+    applyStaticI18n();
+    return;
+  }
+  buildNav();
+  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
+  renderCurrent(currentTab === 'pos');
+};
+
+/* ---------------- ওনার: দোকান তালিকা ---------------- */
+
+async function renderShops() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>' + t('shopsTitle') + '</h2><p>' + t('loading') + '</p></div>';
+  try {
+    const { shops } = await api('/api/shops');
+    main.innerHTML = `
+      <div class="card">
+        <div class="section-row">
+          <h2>${esc(t('shopsCount', { n: fmt(shops.length) }))}</h2>
+          <button class="btn btn-primary" onclick="navigate('newshop')">${esc(t('newShopBtn'))}</button>
+        </div>
+        ${shops.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noShops')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('thShopName'))}</th><th>${esc(t('thPhone'))}</th><th>${esc(t('thUsername'))}</th>
+                <th>${esc(t('thStatus'))}</th><th>${esc(t('thDate'))}</th><th>${esc(t('thActions'))}</th>
+              </tr></thead>
+              <tbody>
+                ${shops.map((s) => `
+                  <tr>
+                    <td><strong>${esc(s.name)}</strong></td>
+                    <td dir="ltr">${esc(s.phone || '—')}</td>
+                    <td dir="ltr">${s.usernames.map(esc).join(', ') || '—'}</td>
+                    <td>${s.active
+                      ? '<span class="badge badge-green">' + esc(t('activeBadge')) + '</span>'
+                      : '<span class="badge badge-red">' + esc(t('inactiveBadge')) + '</span>'}</td>
+                    <td>${dt(s.createdAt)}</td>
+                    <td>
+                      <button class="btn btn-sm ${s.active ? 'btn-danger' : 'btn-green'}"
+                        onclick="toggleShop('${s.id}')">${s.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
+                      <button class="btn btn-sm btn-ghost" onclick="editCredentials('${s.id}')">${esc(t('btnCredentials'))}</button>
+                      <button class="btn btn-sm btn-danger" onclick="deleteShop('${s.id}', '${esc(s.name).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.toggleShop = async (id) => {
+  try {
+    const { shop } = await api('/api/shops/' + id + '/toggle', { method: 'POST' });
+    toast(t(shop.active ? 'shopActivated' : 'shopDeactivated', { name: shop.name }));
+    renderShops();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.editCredentials = (id) => {
+  openModal(`
+    <h3>${esc(t('credsTitle'))}</h3>
+    <form id="cred-form">
+      <label>${esc(t('username'))}</label>
+      <input name="username" required dir="ltr" autocomplete="off" />
+      <label>${esc(t('password'))}</label>
+      <input name="password" required dir="ltr" autocomplete="new-password" />
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button>
+      </div>
+    </form>`);
+  $('#cred-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/shops/' + id + '/credentials', {
+        method: 'POST',
+        body: { username: fd.get('username'), password: fd.get('password') }
+      });
+      closeModal();
+      toast(t('credUpdatedToast'));
+      renderShops();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.deleteShop = (id, name) => {
+  if (!confirm(t('deleteShopConfirm', { name }))) return;
+  api('/api/shops/' + id + '/delete', { method: 'POST' })
+    .then(() => { toast(t('shopDeletedToast')); renderShops(); })
+    .catch((err) => toast(terr(err), true));
+};
+
+async function renderNewShop() {
+  $('#main').innerHTML = `
+    <div class="card">
+      <h2>${esc(t('newShopTitle'))}</h2>
+      <form id="shop-form">
+        <div class="form-grid">
+          <div><label>${esc(t('shopName'))} *</label><input name="name" required placeholder="${esc(t('shopNamePh'))}" /></div>
+          <div><label>${esc(t('shopPhone'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
+          <div><label>${esc(t('shopAddress'))}</label><input name="address" placeholder="${esc(t('addressPh'))}" /></div>
+          <div><label>${esc(t('loginUsername'))} *</label><input name="username" required dir="ltr" autocomplete="off" /></div>
+          <div><label>${esc(t('loginPassword'))} *</label><input name="password" required dir="ltr" autocomplete="new-password" /></div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">${esc(t('createShopBtn'))}</button>
+        </div>
+      </form>
+      <p style="margin-top:12px;color:var(--muted);font-size:13.5px">${esc(t('newShopHint'))}</p>
+    </div>`;
+  $('#shop-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/shops', { method: 'POST', body: Object.fromEntries(fd.entries()) });
+      toast(t('shopCreatedToast'));
+      navigate('shops');
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+}
+
+/* ---------------- দোকান: ড্যাশবোর্ড ---------------- */
+
+async function renderDashboard() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>📊 ' + esc(t('navDashboard').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const r = await api('/api/reports');
+    main.innerHTML = `
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">${esc(t('todaySales'))}</div>
+          <div class="stat-value">${taka(r.today.total)}</div>
+          <div class="stat-label">${fmt(r.today.count)}</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-label">${esc(t('todayProfit'))}</div>
+          <div class="stat-value ${r.today.profit >= 0 ? 'good' : 'bad'}">${taka(r.today.profit)}</div>
+        </div>
+        <div class="stat-card blue">
+          <div class="stat-label">${esc(t('todayCash'))}</div>
+          <div class="stat-value">${taka(r.today.cash)}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">${esc(t('todayDueSale'))}</div>
+          <div class="stat-value">${taka(r.today.due)}</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-label">${esc(t('totalDue'))}</div>
+          <div class="stat-value">${taka(r.totalDue)}</div>
+        </div>
+        <div class="stat-card blue">
+          <div class="stat-label">${esc(t('monthSales'))}</div>
+          <div class="stat-value">${taka(r.month.total)}</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-label">${esc(t('monthProfit'))}</div>
+          <div class="stat-value ${r.month.profit >= 0 ? 'good' : 'bad'}">${taka(r.month.profit)}</div>
+        </div>
+        <div class="stat-card blue">
+          <div class="stat-label">${esc(t('stockValue'))}</div>
+          <div class="stat-value">${taka(r.stockValue)}</div>
+          <div class="stat-label">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>${esc(t('lowStockTitle'))}</h3>
+        ${r.lowStock.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noLowStock')) + '</p>'
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thStock'))}</th></tr></thead><tbody>
+              ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${fmt(p.stock)}</span></td></tr>`).join('')}
+            </tbody></table></div>`}
+      </div>
+
+      <div class="card">
+        <h3>${esc(t('bestSellersTitle'))}</h3>
+        ${r.bestSellers.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noSalesYet')) + '</p>'
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thQty'))}</th><th>${esc(t('thAmount'))}</th></tr></thead><tbody>
+              ${r.bestSellers.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmt(p.qty)}</td><td>${taka(p.amount)}</td></tr>`).join('')}
+            </tbody></table></div>`}
+      </div>
+
+      <div class="card">
+        <h3>${esc(t('recentPaymentsTitle'))}</h3>
+        ${r.recentPayments.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noPayments')) + '</p>'
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thCustomer'))}</th><th>${esc(t('thAmount'))}</th><th>${esc(t('thTime'))}</th></tr></thead><tbody>
+              ${r.recentPayments.map((p) => `<tr><td>${esc(p.customerName)}</td><td style="color:var(--green)">${taka(p.amount)}</td><td>${dt(p.createdAt)}</td></tr>`).join('')}
+            </tbody></table></div>`}
+      </div>`;
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+/* ---------------- দোকান: POS বিক্রি ---------------- */
+
+async function renderPOS(keepCart = false) {
+  try {
+    const [pRes, cRes] = await Promise.all([api('/api/products'), api('/api/customers')]);
+    products = pRes.products;
+    customers = cRes.customers;
+  } catch (err) {
+    toast(terr(err), true);
+  }
+  if (!keepCart) {
+    cart = [];
+    saleType = 'cash';
+  }
+  $('#main').innerHTML = `
+    <div class="pos-grid">
+      <div class="card">
+        <h2>${esc(t('newSaleTitle'))}</h2>
+        <div class="barcode-box">
+          <input id="pos-barcode" placeholder="${esc(t('barcodePh'))}" dir="ltr" autocomplete="off" />
+          <button class="btn btn-blue" id="scan-btn">${esc(t('scannerBtn'))}</button>
+        </div>
+        <label>${esc(t('findProductLabel'))}</label>
+        <input id="pos-search" placeholder="${esc(t('searchPh'))}" autocomplete="off" style="margin-bottom:10px" />
+        <div class="search-results" id="pos-results"></div>
+      </div>
+      <div class="card">
+        <h3>${esc(t('cartTitle'))}</h3>
+        <div id="cart-items"><p style="color:var(--muted)">${esc(t('cartEmpty'))}</p></div>
+        <div class="cart-total"><span>${esc(t('totalLabel'))}</span><span id="cart-total">৳ ০</span></div>
+        <div class="sale-type">
+          <button type="button" id="type-cash" class="active-cash">${esc(t('cashSale'))}</button>
+          <button type="button" id="type-due">${esc(t('dueSale'))}</button>
+        </div>
+        <div id="due-fields" class="hidden">
+          <label>${esc(t('customerNameLabel'))} *</label>
+          <input id="due-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
+          <datalist id="customer-list">
+            ${customers.map((c) => `<option value="${esc(c.name)}">${esc(c.phone || '')}</option>`).join('')}
+          </datalist>
+          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
+          <input id="due-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary btn-block" id="submit-sale">${esc(t('finishSale'))}</button>
+        </div>
+      </div>
+    </div>`;
+
+  if (keepCart) {
+    setSaleType(saleType);
+    renderCart();
+  }
+  $('#pos-barcode').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      scanToCart(e.target.value.trim());
+      e.target.value = '';
+      e.target.focus();
+    }
+  });
+  $('#scan-btn').addEventListener('click', openScanner);
+  $('#pos-search').addEventListener('input', () => renderSearchResults());
+  $('#type-cash').addEventListener('click', () => setSaleType('cash'));
+  $('#type-due').addEventListener('click', () => setSaleType('due'));
+  $('#submit-sale').addEventListener('click', submitSale);
+  renderSearchResults();
+  $('#pos-barcode').focus();
+}
+
+function setSaleType(type) {
+  saleType = type;
+  $('#type-cash').className = type === 'cash' ? 'active-cash' : '';
+  $('#type-due').className = type === 'due' ? 'active-due' : '';
+  $('#due-fields').classList.toggle('hidden', type !== 'due');
+}
+
+async function scanToCart(code) {
+  if (!code) return;
+  try {
+    const { products: found } = await api('/api/products?barcode=' + encodeURIComponent(code));
+    if (found.length > 0) {
+      if (!products.some((p) => p.id === found[0].id)) products.unshift(found[0]);
+      addToCart(found[0].id);
+    } else {
+      toast(t('barcodeNotFound'), true);
+    }
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+function renderSearchResults() {
+  const q = ($('#pos-search').value || '').trim().toLowerCase();
+  const box = $('#pos-results');
+  const list = products
+    .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q))
+    .slice(0, 30);
+  if (list.length === 0) {
+    box.innerHTML = '<p style="padding:12px;color:var(--muted)">' + esc(t('noProductsFound')) + '</p>';
+    return;
+  }
+  box.innerHTML = list
+    .map(
+      (p) => `<div class="search-result-row" onclick="addToCart('${p.id}')">
+        <div><strong>${esc(p.name)}</strong>${p.barcode ? ` <small dir="ltr" style="color:var(--muted)">${esc(p.barcode)}</small>` : ''}</div>
+        <div style="text-align:left">
+          <div><strong>${taka(p.sellPrice)}</strong></div>
+          <small style="color:${p.stock > 5 ? 'var(--muted)' : 'var(--red)'}">${esc(t('stockLabel'))} ${fmt(p.stock)}</small>
+        </div>
+      </div>`
+    )
+    .join('');
+}
+
+window.addToCart = (productId) => {
+  const p = products.find((x) => x.id === productId);
+  if (!p) return;
+  const existing = cart.find((c) => c.productId === productId);
+  if (existing) existing.qty += 1;
+  else cart.push({ productId, name: p.name, price: p.sellPrice, qty: 1 });
+  renderCart();
+};
+
+window.cartQty = (productId, value) => {
+  const item = cart.find((c) => c.productId === productId);
+  if (!item) return;
+  item.qty = Math.max(0, Number(value) || 0);
+  if (item.qty === 0) cart = cart.filter((c) => c.productId !== productId);
+  renderCart();
+};
+
+window.cartRemove = (productId) => {
+  cart = cart.filter((c) => c.productId !== productId);
+  renderCart();
+};
+
+function renderCart() {
+  const box = $('#cart-items');
+  if (cart.length === 0) {
+    box.innerHTML = '<p style="color:var(--muted)">' + esc(t('cartEmpty')) + '</p>';
+  } else {
+    box.innerHTML = cart
+      .map(
+        (c) => `<div class="cart-item">
+          <div class="cart-item-name"><strong>${esc(c.name)}</strong><small>${taka(c.price)} × ${fmt(c.qty)} = ${taka(c.price * c.qty)}</small></div>
+          <input type="number" min="0" value="${c.qty}" onchange="cartQty('${c.productId}', this.value)" dir="ltr" />
+          <button class="cart-remove" onclick="cartRemove('${c.productId}')" title="✕">✕</button>
+        </div>`
+      )
+      .join('');
+  }
+  const total = cart.reduce((a, c) => a + c.price * c.qty, 0);
+  $('#cart-total').textContent = taka(total);
+}
+
+async function submitSale() {
+  if (cart.length === 0) return toast(t('err.NO_ITEMS'), true);
+  const body = {
+    items: cart,
+    type: saleType,
+    customerName: saleType === 'due' ? $('#due-name').value.trim() : '',
+    customerPhone: saleType === 'due' ? $('#due-phone').value.trim() : ''
+  };
+  if (saleType === 'due' && !body.customerName) {
+    return toast(t('err.NEED_DUE_CUSTOMER'), true);
+  }
+  try {
+    const { sale } = await api('/api/sales', { method: 'POST', body });
+    cart = [];
+    toast(
+      t(sale.type === 'due' ? 'saleDoneDue' : 'saleDoneCash', {
+        total: taka(sale.total),
+        name: sale.customerName || ''
+      })
+    );
+    renderPOS();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+/* ---------------- দোকান: প্রোডাক্ট/স্টক ---------------- */
+
+async function renderProducts() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>📦 ' + esc(t('navProducts').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { products: list } = await api('/api/products');
+    products = list;
+    main.innerHTML = `
+      <div class="card">
+        <h2>${esc(t('addProductTitle'))}</h2>
+        <form id="product-form">
+          <div class="form-grid">
+            <div><label>${esc(t('productName'))} *</label><input name="name" required placeholder="${esc(t('productNamePh'))}" /></div>
+            <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end;">
+              <div><label>${esc(t('barcodeLabel'))}</label><input name="barcode" id="new-barcode" dir="ltr" autocomplete="off" /></div>
+              <button type="button" class="btn btn-blue btn-sm" id="scan-new-btn" style="height:42px">${esc(t('scanBtnSmall'))}</button>
+            </div>
+            <div><label>${esc(t('buyPrice'))}</label><input name="buyPrice" type="number" min="0" step="0.01" dir="ltr" /></div>
+            <div><label>${esc(t('sellPrice'))} *</label><input name="sellPrice" type="number" min="0" step="0.01" required dir="ltr" /></div>
+            <div><label>${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="section-row">
+          <h2>${esc(t('productListCount', { n: fmt(list.length) }))}</h2>
+          <input id="product-filter" placeholder="${esc(t('searchSmall'))}" style="max-width:220px" />
+        </div>
+        <div id="product-table"></div>
+      </div>`;
+
+    $('#product-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await api('/api/products', { method: 'POST', body: Object.fromEntries(fd.entries()) });
+        toast(t('productAddedToast'));
+        renderProducts();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+    $('#scan-new-btn').addEventListener('click', () => {
+      openScanner((code) => { $('#new-barcode').value = code; });
+    });
+    $('#product-filter').addEventListener('input', () => renderProductTable());
+    renderProductTable();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+function renderProductTable() {
+  const q = ($('#product-filter').value || '').trim().toLowerCase();
+  const list = products.filter(
+    (p) => !q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q)
+  );
+  $('#product-table').innerHTML = list.length === 0
+    ? '<p style="color:var(--muted)">' + esc(t('noProducts')) + '</p>'
+    : `<div class="table-wrap"><table>
+        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thBarcode'))}</th><th>${esc(t('thBuyPrice'))}</th><th>${esc(t('thSellPrice'))}</th><th>${esc(t('thStock'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+        <tbody>
+          ${list.map((p) => `
+            <tr>
+              <td><strong>${esc(p.name)}</strong></td>
+              <td dir="ltr">${esc(p.barcode || '—')}</td>
+              <td>${taka(p.buyPrice)}</td>
+              <td>${taka(p.sellPrice)}</td>
+              <td><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= 5 ? 'badge-orange' : 'badge-green'}">${fmt(p.stock)}</span></td>
+              <td>
+                <button class="btn btn-sm btn-blue" onclick="addStock('${p.id}', ${p.stock})">${esc(t('addStockBtn'))}</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteProduct('${p.id}')">${esc(t('btnDelete'))}</button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+}
+
+window.addStock = (id, current) => {
+  const p = products.find((x) => x.id === id);
+  openModal(`
+    <h3>${esc(t('stockModalTitle', { name: p.name }))}</h3>
+    <p style="margin:8px 0 0;color:var(--muted)">${esc(t('currentStockLabel', { n: fmt(current) }))}</p>
+    <form id="stock-form" style="margin-top:10px">
+      <label>${esc(t('stockEnterLabel'))}</label>
+      <input name="qty" type="number" min="1" step="1" required dir="ltr" />
+      <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('addToStockBtn'))}</button></div>
+    </form>`);
+  $('#stock-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const qty = Number(new FormData(e.target).get('qty')) || 0;
+    try {
+      await api('/api/products/' + id, { method: 'POST', body: { stock: current + qty } });
+      closeModal();
+      toast(t('stockUpdatedToast'));
+      renderProducts();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.deleteProduct = (id) => {
+  if (!confirm(t('deleteProductConfirm'))) return;
+  api('/api/products/' + id + '/delete', { method: 'POST' })
+    .then(() => { toast(t('deletedToast')); renderProducts(); })
+    .catch((err) => toast(terr(err), true));
+};
+
+/* ---------------- দোকান: কাস্টমার ও বাকি ---------------- */
+
+async function renderCustomers() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>👥 ' + esc(t('navCustomers').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { customers: list } = await api('/api/customers');
+    customers = list;
+    main.innerHTML = `
+      <div class="card">
+        <h2>${esc(t('newCustomerTitle'))}</h2>
+        <form id="customer-form">
+          <div class="form-grid">
+            <div><label>${esc(t('thName'))} *</label><input name="name" required /></div>
+            <div><label>${esc(t('numberLabel'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
+            <div><label>${esc(t('shopAddress'))}</label><input name="address" /></div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('addToStockBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="section-row">
+          <h2>${esc(t('customerListCount', { n: fmt(list.length) }))}</h2>
+          <input id="customer-filter" placeholder="${esc(t('customerSearchPh'))}" style="max-width:240px" />
+        </div>
+        <div id="customer-table"></div>
+      </div>`;
+
+    $('#customer-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/customers', {
+          method: 'POST',
+          body: Object.fromEntries(new FormData(e.target).entries())
+        });
+        toast(t('customerAddedToast'));
+        renderCustomers();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+    $('#customer-filter').addEventListener('input', () => renderCustomerTable());
+    renderCustomerTable();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+function renderCustomerTable() {
+  const q = ($('#customer-filter').value || '').trim().toLowerCase();
+  const list = customers.filter(
+    (c) => !q || c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+  );
+  $('#customer-table').innerHTML = list.length === 0
+    ? '<p style="color:var(--muted)">' + esc(t('noCustomers')) + '</p>'
+    : `<div class="table-wrap"><table>
+        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('numberLabel'))}</th><th>${esc(t('shopAddress'))}</th><th>${esc(t('dueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+        <tbody>
+          ${list.map((c) => `
+            <tr>
+              <td><strong>${esc(c.name)}</strong></td>
+              <td dir="ltr">${esc(c.phone || '—')}</td>
+              <td>${esc(c.address || '—')}</td>
+              <td>${c.due > 0
+                ? `<span class="badge badge-red">${taka(c.due)}</span>`
+                : c.due < 0
+                  ? `<span class="badge badge-blue">${esc(t('advanceBadge', { n: taka(-c.due) }))}</span>`
+                  : '<span class="badge badge-green">' + esc(t('clearBadge')) + '</span>'}</td>
+              <td><button class="btn btn-sm btn-green" onclick="payDue('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}', ${c.due})">${esc(t('payDueBtn'))}</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+}
+
+window.payDue = (id, name, due) => {
+  openModal(`
+    <h3>${esc(t('payModalTitle', { name }))}</h3>
+    <p style="margin:8px 0 4px;color:var(--muted)">${esc(t('currentDueLabel'))} <strong>${taka(due)}</strong></p>
+    <form id="pay-form">
+      <label>${esc(t('depositLabel'))}</label>
+      <input name="amount" type="number" min="0.01" step="0.01" required dir="ltr" />
+      <div class="form-actions"><button class="btn btn-green" type="submit">${esc(t('takePaymentBtn'))}</button></div>
+    </form>`);
+  $('#pay-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const amount = Number(new FormData(e.target).get('amount')) || 0;
+    try {
+      const { customer } = await api('/api/customers/' + id + '/payment', {
+        method: 'POST',
+        body: { amount }
+      });
+      closeModal();
+      toast(t('paidToast', { amount: taka(amount), due: taka(customer.due) }));
+      renderCustomers();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+/* ---------------- দোকান: বিক্রির তালিকা ---------------- */
+
+async function renderSales() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>🧾 ' + esc(t('navSales').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { sales } = await api('/api/sales?range=week');
+    main.innerHTML = `
+      <div class="card">
+        <h2>${esc(t('salesTitle', { n: fmt(sales.length) }))}</h2>
+        ${sales.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th></tr></thead>
+              <tbody>
+                ${sales.map((s) => `
+                  <tr>
+                    <td>${dt(s.createdAt)}</td>
+                    <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}</td>
+                    <td><strong>${taka(s.total)}</strong></td>
+                    <td>${s.type === 'cash'
+                      ? '<span class="badge badge-green">' + esc(t('cashBadge')) + '</span>'
+                      : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
+                    <td style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+/* ---------------- বারকোড স্ক্যানার ---------------- */
+
+let scanStream = null;
+let scanCallback = null;
+let scanTimer = null;
+let scanLoopRunning = false;
+
+function openScanner(callback) {
+  scanCallback = callback || null;
+  $('#scan-modal').classList.remove('hidden');
+  $('#scan-status').textContent = t('scanStarting');
+  startScanner();
+}
+
+function closeScanner() {
+  $('#scan-modal').classList.add('hidden');
+  stopScanner();
+}
+
+$('#scan-close').addEventListener('click', closeScanner);
+$('#scan-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'scan-modal') closeScanner();
+});
+
+async function startScanner() {
+  const video = $('#scan-video');
+  const status = $('#scan-status');
+  try {
+    if (!('BarcodeDetector' in window)) {
+      status.textContent = t('scanUnsupported');
+      return;
+    }
+    const detector = new window.BarcodeDetector();
+    scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' }
+    });
+    video.srcObject = scanStream;
+    await video.play();
+    status.textContent = t('scanAim');
+    scanLoopRunning = true;
+    const tick = async () => {
+      if (!scanLoopRunning) return;
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length > 0) {
+          const code = codes[0].rawValue;
+          status.textContent = t('scanFound', { code });
+          beep();
+          if (scanCallback) {
+            scanCallback(code);
+            closeScanner();
+          } else {
+            await scanToCart(code);
+            setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
+          }
+        }
+      } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
+      scanTimer = setTimeout(tick, 350);
+    };
+    tick();
+  } catch (err) {
+    status.textContent = t('scanCamFail', { msg: err.message });
+  }
+}
+
+function stopScanner() {
+  scanLoopRunning = false;
+  if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+  if (scanStream) {
+    scanStream.getTracks().forEach((t2) => t2.stop());
+    scanStream = null;
+  }
+  scanCallback = null;
+}
+
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 1000;
+    gain.gain.value = 0.1;
+    osc.start();
+    osc.stop(ctx.currentTime + 0.12);
+  } catch (err) { /* শব্দ না হলে সমস্যা নেই */ }
+}
+
+/* ---------------- মোডাল ---------------- */
+
+function openModal(html) {
+  closeModal();
+  const wrap = document.createElement('div');
+  wrap.className = 'modal';
+  wrap.id = 'dynamic-modal';
+  wrap.innerHTML = `<div class="modal-card">${html}</div>`;
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap) closeModal();
+  });
+  document.body.appendChild(wrap);
+}
+
+function closeModal() {
+  const m = $('#dynamic-modal');
+  if (m) m.remove();
+}
+
+/* ---------------- শুরু ---------------- */
+
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('#login-username').value.trim();
+  const password = $('#login-password').value;
+  const errEl = $('#login-error');
+  errEl.classList.add('hidden');
+  try {
+    const data = await api('/api/login', { method: 'POST', body: { username, password } });
+    localStorage.setItem('nexora_token', data.token);
+    me = { username: data.user.username, role: data.user.role, shopId: data.user.shopId };
+    await checkSession();
+  } catch (err) {
+    errEl.textContent = terr(err);
+    errEl.classList.remove('hidden');
+  }
+});
+
+$('#logout-btn').addEventListener('click', logout);
+
+checkSession();
