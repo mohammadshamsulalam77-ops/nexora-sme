@@ -140,7 +140,12 @@ function buildNav() {
       ];
   for (const [id, key] of tabs) {
     const btn = document.createElement('button');
-    btn.textContent = t(key);
+    const label = t(key);
+    const sp = label.indexOf(' ');
+    const icon = sp > 0 ? label.slice(0, sp) : '';
+    const text = sp > 0 ? label.slice(sp + 1) : label;
+    btn.innerHTML = (icon ? '<span class="nav-icon">' + icon + '</span>' : '') +
+      '<span class="nav-label">' + esc(text) + '</span>';
     btn.dataset.tab = id;
     btn.addEventListener('click', () => navigate(id));
     nav.appendChild(btn);
@@ -365,9 +370,10 @@ async function renderDashboard() {
       </div>
 
       <div class="quick-actions">
-        <button class="qa-tile qa-purple" onclick="navigate('pos')"><span class="qa-icon">🧾</span>${esc(t('qaNewSale'))}</button>
-        <button class="qa-tile qa-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
-        <button class="qa-tile qa-blue" onclick="navigate('customers')"><span class="qa-icon">👥</span>${esc(t('qaDueBook'))}</button>
+        <button class="qa-tile qa-c-orange" onclick="navigate('pos')"><span class="qa-icon">🧾</span>${esc(t('qaNewSale'))}</button>
+        <button class="qa-tile qa-c-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
+        <button class="qa-tile qa-c-blue" onclick="navigate('customers')"><span class="qa-icon">👤</span>${esc(t('qaNewCustomer'))}</button>
+        <button class="qa-tile qa-c-purple" onclick="navigate('sales')"><span class="qa-icon">📊</span>${esc(t('qaReports'))}</button>
       </div>
 
       <div class="card">

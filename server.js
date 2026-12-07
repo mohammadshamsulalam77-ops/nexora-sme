@@ -741,7 +741,11 @@ function serveStatic(res, filePath) {
       return res.end('পাওয়া যায়নি');
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    const noCache = ['.html', '.js', '.css'].includes(ext);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': noCache ? 'no-cache' : 'public, max-age=86400'
+    });
     res.end(data);
   });
 }
