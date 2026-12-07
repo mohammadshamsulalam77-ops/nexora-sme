@@ -139,6 +139,56 @@ async function run() {
     r = await api('POST', '/api/shops/' + shopId + '/toggle');
     assert(r.status === 200 && r.data.shop.active === true, 'দোকান আবার অ্যাক্টিভ');
 
+    // মোবাইল স্ক্যান সেশন
+    token = await (async () => {
+      const l = await api('POST', '/api/login', { username: 'rahman', password: 'shop123' }, false);
+      return l.data.token;
+    })();
+
+    r = await api('POST', '/api/scan/session');
+    assert(r.status === 200 && r.data.token, 'মোবাইল স্ক্যান সেশন তৈরি');
+    const scanTok = r.data.token;
+
+    r = await fetch(BASE + '/api/scan/' + scanTok + '/info').then((x) => x.json());
+    assert(r.shopName === 'রহমান স্টোর', 'স্ক্যান সেশনে দোকানের নাম');
+
+    r = await fetch(BASE + '/api/scan/' + scanTok, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '8901234567890' })
+    }).then((x) => x.json());
+    assert(r.ok === true, 'মোবাইল থেকে বারকোড পাঠানো');
+
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(
+      r.data.codes.length === 1 && r.data.codes[0] === '8901234567890' && r.data.connected === true,
+      'ল্যাপটপে বারকোড পৌঁছেছে (কানেক্টেড)'
+    );
+
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(r.data.codes.length === 0, 'একবার পুল হওয়া কোড আবার আসে না');
+
+    r = await api('POST', '/api/scan/' + scanTok + '/close');
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(r.status === 404, 'বন্ধ করার পর সেশন নেই');
+
+    r = await api('GET', '/api/scan/ভুলটোকেন/pull');
+    assert(r.status === 404, 'ভুল টোকেনে সেশন নেই');
+
+    // ওনার সেশন বানাতে পারবে না (দোকান নেই)
+    token = ownerToken;
+    r = await api('POST', '/api/scan/session');
+    assert(r.status === 403, 'ওনার মোবাইল স্ক্যান সেশন খুলতে পারে না');
+
+    // মোবাইল স্ক্যানার পেজ
+    const scanPage = await fetch(BASE + '/scan.html');
+    const scanHtml = await scanPage.text();
+    assert(scanPage.status === 200 && scanHtml.includes('BarcodeDetector') && scanHtml.includes('ZXing'), 'মোবাইল স্ক্যানার পেজ লোড হয়');
+
+    // QR লাইব্রেরি
+    const qrLib = await fetch(BASE + '/js/vendor/qrcode.min.js');
+    assert(qrLib.status === 200, 'QR লাইব্রেরি লোড হয়');
+
     // ওনার: ইউজারনেম/পাসওয়ার্ড পরিবর্তন
     r = await api('POST', '/api/shops/' + shopId + '/credentials', {
       username: 'rahman', password: 'newpass9'

@@ -69,11 +69,23 @@
       <video id="scan-video" playsinline muted></video>
       <p id="scan-status" class="scan-status" data-i18n="scanStarting"></p>
       <p class="scan-hint" data-i18n="scanHint"></p>
+      <div class="scan-divider"><span data-i18n="scanOrDivider"></span></div>
+      <button class="btn btn-green btn-block" id="mobile-scan-btn" data-i18n="mobileScanBtn"></button>
+      <div id="mobile-scan-box" class="hidden">
+        <div id="qr-holder"></div>
+        <p id="mobile-scan-status" class="scan-status"></p>
+        <div class="link-box">
+          <code id="mobile-scan-link" dir="ltr"></code>
+          <button class="btn btn-blue btn-sm" id="mobile-scan-copy">📋</button>
+        </div>
+        <p class="scan-hint" data-i18n="mobileScanOpen"></p>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="/js/vendor/qrcode.min.js"></script>
   <script src="/js/i18n.js"></script>
   <script src="/js/app.js"></script>
 </body>

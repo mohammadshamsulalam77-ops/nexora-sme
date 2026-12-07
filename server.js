@@ -556,6 +556,65 @@ route('GET', '/api/sales', async (req, res) => {
   send(res, 200, { sales });
 });
 
+/* ---- মোবাইল স্ক্যানার সেশন ---- */
+
+const scanSessions = new Map();
+
+function cleanScanSessions() {
+  const now = Date.now();
+  for (const [token, session] of scanSessions) {
+    if (now - session.createdAt > 30 * 60 * 1000) scanSessions.delete(token);
+  }
+}
+
+route('POST', '/api/scan/session', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  cleanScanSessions();
+  const token = crypto.randomBytes(12).toString('hex');
+  scanSessions.set(token, {
+    shopId: user.shopId,
+    queue: [],
+    everPushed: false,
+    createdAt: Date.now()
+  });
+  send(res, 200, { ok: true, token });
+});
+
+route('GET', '/api/scan/:token/info', async (req, res) => {
+  cleanScanSessions();
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const shop = db.shops.find((s) => s.id === session.shopId);
+  send(res, 200, { shopName: shop ? shop.name : '' });
+});
+
+route('POST', '/api/scan/:token', async (req, res) => {
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const body = await readBody(req);
+  const code = String(body.code || '').trim();
+  if (code) {
+    session.queue.push(code);
+    if (session.queue.length > 50) session.queue.shift();
+    session.everPushed = true;
+  }
+  send(res, 200, { ok: true });
+});
+
+route('GET', '/api/scan/:token/pull', async (req, res) => {
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const codes = session.queue.splice(0, session.queue.length);
+  send(res, 200, { codes, connected: session.everPushed });
+});
+
+route('POST', '/api/scan/:token/close', async (req, res) => {
+  scanSessions.delete(req.params.token);
+  send(res, 200, { ok: true });
+});
+
 /* ---- রিপোর্ট ---- */
 
 route('GET', '/api/reports', async (req, res) => {

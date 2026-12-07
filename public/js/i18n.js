@@ -120,8 +120,16 @@ const I18N = {
     scanAim: 'ক্যামেরায় বারকোড ধরুন…',
     scanFound: 'পাওয়া গেছে: {code}',
     scanAimAgain: 'আরেকটি বারকোড ধরুন…',
-    scanUnsupported: 'এই ব্রাউজারে ক্যামেরা স্ক্যানিং সাপোর্ট নেই। USB বারকোড স্ক্যানার ব্যবহার করুন — সেটা সাধারণ কিবোর্ডের মতো কাজ করে।',
+    scanUnsupported: 'এই ব্রাউজারে ক্যামেরা স্ক্যানিং সাপোর্ট নেই। নিচের "মোবাইল দিয়ে স্ক্যান" বা USB বারকোড স্ক্যানার ব্যবহার করুন।',
     scanCamFail: 'ক্যামেরা চালু করা যায়নি: {msg}',
+    scanOrDivider: '— অথবা —',
+    mobileScanBtn: '📱 মোবাইল দিয়ে স্ক্যান করুন',
+    mobileScanStop: '⏹ মোবাইল স্ক্যান বন্ধ করুন',
+    mobileScanStarting: 'মোবাইলের জন্য লিংক তৈরি হচ্ছে…',
+    mobileScanWaiting: 'মোবাইল দিয়ে QR কোডটি স্ক্যান করুন (কিংবা লিংকটা পাঠান) — মোবাইলে স্ক্যান হওয়া বারকোড এখানেই এসে জমা হবে।',
+    mobileScanConnected: '✅ মোবাইল কানেক্টেড — মোবাইলে বারকোড স্ক্যান করুন',
+    mobileScanOpen: 'মোবাইলে খুলতে: লিংক কপি করে পাঠান',
+    mobileScanClosed: 'মোবাইল স্ক্যান বন্ধ হয়েছে',
 
     addProductTitle: '➕ নতুন প্রোডাক্ট যোগ করুন',
     productName: 'প্রোডাক্টের নাম',
@@ -197,7 +205,8 @@ const I18N = {
       NOT_FOUND: 'রিকোয়েস্ট পাওয়া যায়নি',
       BODY_LARGE: 'রিকোয়েস্ট খুব বড়',
       BAD_JSON: 'ভুল ডেটা ফরম্যাট',
-      SERVER_ERROR: 'সার্ভারে সমস্যা হয়েছে'
+      SERVER_ERROR: 'সার্ভারে সমস্যা হয়েছে',
+      SCAN_SESSION_GONE: 'স্ক্যান সেশনের মেয়াদ শেষ — আবার চালু করুন'
     }
   },
 
@@ -318,8 +327,16 @@ const I18N = {
     scanAim: 'Point the camera at the barcode…',
     scanFound: 'Found: {code}',
     scanAimAgain: 'Scan another barcode…',
-    scanUnsupported: 'Camera scanning is not supported in this browser. Use a USB barcode scanner — it works like a keyboard.',
+    scanUnsupported: 'Camera scanning is not supported in this browser. Use "Scan with your phone" below or a USB barcode scanner.',
     scanCamFail: 'Could not start camera: {msg}',
+    scanOrDivider: '— or —',
+    mobileScanBtn: '📱 Scan with your phone',
+    mobileScanStop: '⏹ Stop phone scanner',
+    mobileScanStarting: 'Creating the link for your phone…',
+    mobileScanWaiting: 'Scan the QR code with your phone (or send the link) — barcodes scanned on the phone will arrive here instantly.',
+    mobileScanConnected: '✅ Phone connected — scan barcodes on the phone',
+    mobileScanOpen: 'To open on the phone: copy the link and send it',
+    mobileScanClosed: 'Phone scanner stopped',
 
     addProductTitle: '➕ Add New Product',
     productName: 'Product name',
@@ -395,7 +412,8 @@ const I18N = {
       NOT_FOUND: 'Request not found',
       BODY_LARGE: 'Request too large',
       BAD_JSON: 'Invalid data format',
-      SERVER_ERROR: 'Server error'
+      SERVER_ERROR: 'Server error',
+      SCAN_SESSION_GONE: 'Scan session expired — start it again'
     }
   }
 };

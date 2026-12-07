@@ -334,6 +334,21 @@ tr:hover td { background: #fafcff; }
   word-break: break-all;
 }
 
+#qr-holder { display: flex; justify-content: center; padding: 12px 0 6px; }
+#qr-holder img {
+  border: 6px solid #fff;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  width: 210px;
+  height: 210px;
+}
+.scan-divider {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 14px 0 10px;
+}
+
 /* ---------- ভাষা টগল ---------- */
 .lang-toggle {
   display: inline-flex;

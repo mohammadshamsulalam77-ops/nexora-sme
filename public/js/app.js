@@ -818,9 +818,14 @@ let scanStream = null;
 let scanCallback = null;
 let scanTimer = null;
 let scanLoopRunning = false;
+let mobileScan = null;
 
 function openScanner(callback) {
   scanCallback = callback || null;
+  stopMobileScan();
+  $('#mobile-scan-box').classList.add('hidden');
+  $('#mobile-scan-btn').textContent = t('mobileScanBtn');
+  $('#mobile-scan-status').textContent = '';
   $('#scan-modal').classList.remove('hidden');
   $('#scan-status').textContent = t('scanStarting');
   startScanner();
@@ -829,6 +834,69 @@ function openScanner(callback) {
 function closeScanner() {
   $('#scan-modal').classList.add('hidden');
   stopScanner();
+}
+
+$('#mobile-scan-btn').addEventListener('click', async () => {
+  if (mobileScan) {
+    stopMobileScan();
+    $('#mobile-scan-btn').textContent = t('mobileScanBtn');
+    $('#mobile-scan-status').textContent = t('mobileScanClosed');
+    return;
+  }
+  $('#mobile-scan-status').textContent = t('mobileScanStarting');
+  try {
+    const { token } = await api('/api/scan/session', { method: 'POST' });
+    mobileScan = { token, timer: null };
+    const url = window.location.origin + '/scan.html?t=' + token;
+    const qrBox = $('#qr-holder');
+    if (typeof window.qrcode === 'function') {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      qrBox.innerHTML = qr.createImgTag(5);
+    } else {
+      qrBox.innerHTML = '';
+    }
+    $('#mobile-scan-link').textContent = url;
+    $('#mobile-scan-copy').onclick = async () => {
+      if (await copyText(url)) toast(t('copiedToast'));
+    };
+    $('#mobile-scan-btn').textContent = t('mobileScanStop');
+    $('#mobile-scan-box').classList.remove('hidden');
+    $('#mobile-scan-status').textContent = t('mobileScanWaiting');
+    mobileScan.timer = setInterval(async () => {
+      if (!mobileScan) return;
+      try {
+        const r = await api('/api/scan/' + token + '/pull');
+        if (r.connected) {
+          $('#mobile-scan-status').textContent = t('mobileScanConnected');
+        }
+        for (const code of r.codes) {
+          beep();
+          if (scanCallback) {
+            scanCallback(code);
+            closeScanner();
+          } else {
+            await scanToCart(code);
+          }
+        }
+      } catch (err) {
+        stopMobileScan();
+        $('#mobile-scan-btn').textContent = t('mobileScanBtn');
+        $('#mobile-scan-status').textContent = terr(err);
+      }
+    }, 1200);
+  } catch (err) {
+    $('#mobile-scan-status').textContent = terr(err);
+  }
+});
+
+function stopMobileScan() {
+  if (mobileScan) {
+    clearInterval(mobileScan.timer);
+    api('/api/scan/' + mobileScan.token + '/close', { method: 'POST' }).catch(() => {});
+    mobileScan = null;
+  }
 }
 
 $('#scan-close').addEventListener('click', closeScanner);
@@ -884,6 +952,7 @@ function stopScanner() {
     scanStream.getTracks().forEach((t2) => t2.stop());
     scanStream = null;
   }
+  stopMobileScan();
   scanCallback = null;
 }
 
