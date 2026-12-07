@@ -318,41 +318,56 @@ async function renderDashboard() {
   try {
     const r = await api('/api/reports');
     main.innerHTML = `
+      <div class="dash-date">📅 <span>${esc(t('todayLabel'))}:</span> <strong>${esc(dfull())}</strong></div>
       <div class="stats-grid">
-        <div class="stat-card">
+        <div class="stat-card sc-orange">
+          <div class="stat-icon">🛒</div>
           <div class="stat-label">${esc(t('todaySales'))}</div>
           <div class="stat-value">${taka(r.today.total)}</div>
-          <div class="stat-label">${fmt(r.today.count)}</div>
+          <div class="stat-sub">${fmt(r.today.count)}</div>
         </div>
-        <div class="stat-card green">
+        <div class="stat-card sc-green">
+          <div class="stat-icon">💰</div>
           <div class="stat-label">${esc(t('todayProfit'))}</div>
           <div class="stat-value ${r.today.profit >= 0 ? 'good' : 'bad'}">${taka(r.today.profit)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-blue">
+          <div class="stat-icon">💵</div>
           <div class="stat-label">${esc(t('todayCash'))}</div>
           <div class="stat-value">${taka(r.today.cash)}</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card sc-purple">
+          <div class="stat-icon">🧾</div>
           <div class="stat-label">${esc(t('todayDueSale'))}</div>
           <div class="stat-value">${taka(r.today.due)}</div>
         </div>
-        <div class="stat-card red">
+        <div class="stat-card sc-pink">
+          <div class="stat-icon">📕</div>
           <div class="stat-label">${esc(t('totalDue'))}</div>
-          <div class="stat-value">${taka(r.totalDue)}</div>
+          <div class="stat-value bad">${taka(r.totalDue)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-blue">
+          <div class="stat-icon">📅</div>
           <div class="stat-label">${esc(t('monthSales'))}</div>
           <div class="stat-value">${taka(r.month.total)}</div>
         </div>
-        <div class="stat-card green">
+        <div class="stat-card sc-green">
+          <div class="stat-icon">📈</div>
           <div class="stat-label">${esc(t('monthProfit'))}</div>
           <div class="stat-value ${r.month.profit >= 0 ? 'good' : 'bad'}">${taka(r.month.profit)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-orange">
+          <div class="stat-icon">📦</div>
           <div class="stat-label">${esc(t('stockValue'))}</div>
           <div class="stat-value">${taka(r.stockValue)}</div>
-          <div class="stat-label">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
+          <div class="stat-sub">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
         </div>
+      </div>
+
+      <div class="quick-actions">
+        <button class="qa-tile qa-purple" onclick="navigate('pos')"><span class="qa-icon">🧾</span>${esc(t('qaNewSale'))}</button>
+        <button class="qa-tile qa-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
+        <button class="qa-tile qa-blue" onclick="navigate('customers')"><span class="qa-icon">👥</span>${esc(t('qaDueBook'))}</button>
       </div>
 
       <div class="card">
@@ -808,11 +823,41 @@ function renderCustomerTable() {
                 : c.due < 0
                   ? `<span class="badge badge-blue">${esc(t('advanceBadge', { n: taka(-c.due) }))}</span>`
                   : '<span class="badge badge-green">' + esc(t('clearBadge')) + '</span>'}</td>
-              <td><button class="btn btn-sm btn-green" onclick="payDue('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}', ${c.due})">${esc(t('payDueBtn'))}</button></td>
+              <td>
+                <button class="btn btn-sm btn-green" onclick="payDue('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}', ${c.due})">${esc(t('payDueBtn'))}</button>
+                <button class="btn btn-sm btn-ghost" onclick="customerLedger('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}')">${esc(t('ledgerBtn'))}</button>
+              </td>
             </tr>`).join('')}
         </tbody>
       </table></div>`;
 }
+
+window.customerLedger = async (id, name) => {
+  openModal(`<h3>${esc(t('ledgerTitle', { name }))}</h3><p style="color:var(--muted)">${esc(t('loading'))}</p>`);
+  try {
+    const { customer, entries } = await api('/api/customers/' + id + '/ledger');
+    openModal(`
+      <h3>${esc(t('ledgerTitle', { name: customer.name }))}</h3>
+      <p style="margin:6px 0 12px;color:var(--muted)">${esc(t('currentDueLabel'))}: <strong>${taka(customer.due)}</strong></p>
+      ${entries.length === 0
+        ? '<p style="color:var(--muted)">' + esc(t('noLedger')) + '</p>'
+        : `<div class="table-wrap"><table>
+            <thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thAmount'))}</th></tr></thead>
+            <tbody>
+              ${entries.map((e) => `
+                <tr>
+                  <td>${dt(e.createdAt)}</td>
+                  <td>${e.type === 'due'
+                    ? '<span class="badge badge-orange">' + esc(t('ledgerDue')) + '</span>'
+                    : '<span class="badge badge-green">' + esc(t('ledgerPay')) + '</span>'}</td>
+                  <td><strong>${taka(e.amount)}</strong></td>
+                </tr>`).join('')}
+            </tbody>
+          </table></div>`}`);
+  } catch (err) {
+    openModal(`<h3>${esc(t('ledgerTitle', { name }))}</h3><p class="error">${esc(terr(err))}</p>`);
+  }
+};
 
 window.payDue = (id, name, due) => {
   openModal(`
@@ -879,6 +924,8 @@ let scanStream = null;
 let scanCallback = null;
 let scanTimer = null;
 let scanLoopRunning = false;
+let scanZxing = null;
+let scanZxingControls = null;
 let mobileScan = null;
 
 function openScanner(callback) {
@@ -887,9 +934,13 @@ function openScanner(callback) {
   $('#mobile-scan-box').classList.add('hidden');
   $('#mobile-scan-btn').textContent = t('mobileScanBtn');
   $('#mobile-scan-status').textContent = '';
+  $('#scan-title').textContent = scanCallback ? t('scanTitleProduct') : t('scanTitle');
+  const hasBuiltin = ('BarcodeDetector' in window) || !!window.ZXing;
+  $('#scan-support').textContent = hasBuiltin ? t('scanBuiltinYes') : t('scanBuiltinNo');
   $('#scan-modal').classList.remove('hidden');
   $('#scan-status').textContent = t('scanStarting');
   startScanner();
+  startMobileScan();
 }
 
 function closeScanner() {
@@ -904,6 +955,10 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     $('#mobile-scan-status').textContent = t('mobileScanClosed');
     return;
   }
+  await startMobileScan();
+});
+
+async function startMobileScan() {
   $('#mobile-scan-status').textContent = t('mobileScanStarting');
   try {
     const { token } = await api('/api/scan/session', { method: 'POST' });
@@ -925,6 +980,7 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     $('#mobile-scan-btn').textContent = t('mobileScanStop');
     $('#mobile-scan-box').classList.remove('hidden');
     $('#mobile-scan-status').textContent = t('mobileScanWaiting');
+    return true;
     mobileScan.timer = setInterval(async () => {
       if (!mobileScan) return;
       try {
@@ -949,8 +1005,9 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     }, 1200);
   } catch (err) {
     $('#mobile-scan-status').textContent = terr(err);
+    return false;
   }
-});
+}
 
 function stopMobileScan() {
   if (mobileScan) {
@@ -968,39 +1025,49 @@ $('#scan-modal').addEventListener('click', (e) => {
 async function startScanner() {
   const video = $('#scan-video');
   const status = $('#scan-status');
-  try {
-    if (!('BarcodeDetector' in window)) {
-      status.textContent = t('scanUnsupported');
-      return;
+  const handleCode = async (code) => {
+    status.textContent = t('scanFound', { code });
+    beep();
+    if (scanCallback) {
+      scanCallback(code);
+      closeScanner();
+    } else {
+      await scanToCart(code);
+      setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
     }
-    const detector = new window.BarcodeDetector();
-    scanStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }
-    });
-    video.srcObject = scanStream;
-    await video.play();
-    status.textContent = t('scanAim');
-    scanLoopRunning = true;
-    const tick = async () => {
-      if (!scanLoopRunning) return;
-      try {
-        const codes = await detector.detect(video);
-        if (codes.length > 0) {
-          const code = codes[0].rawValue;
-          status.textContent = t('scanFound', { code });
-          beep();
-          if (scanCallback) {
-            scanCallback(code);
-            closeScanner();
-          } else {
-            await scanToCart(code);
-            setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
+  };
+  try {
+    if ('BarcodeDetector' in window) {
+      const detector = new window.BarcodeDetector();
+      scanStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }
+      });
+      video.srcObject = scanStream;
+      await video.play();
+      status.textContent = t('scanAim');
+      scanLoopRunning = true;
+      const tick = async () => {
+        if (!scanLoopRunning) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length > 0) {
+            await handleCode(codes[0].rawValue);
           }
-        }
-      } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
-      scanTimer = setTimeout(tick, 350);
-    };
-    tick();
+        } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
+        scanTimer = setTimeout(tick, 350);
+      };
+      tick();
+    } else if (window.ZXing) {
+      status.textContent = t('scanStarting');
+      scanZxing = new window.ZXing.BrowserMultiFormatReader();
+      scanZxingControls = await scanZxing.decodeFromVideoDevice(null, video, (result) => {
+        if (result && scanLoopRunning) handleCode(result.getText());
+      });
+      scanLoopRunning = true;
+      status.textContent = t('scanAim');
+    } else {
+      status.textContent = t('scanUnsupported');
+    }
   } catch (err) {
     status.textContent = t('scanCamFail', { msg: err.message });
   }
@@ -1009,6 +1076,11 @@ async function startScanner() {
 function stopScanner() {
   scanLoopRunning = false;
   if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+  if (scanZxing) {
+    try { if (scanZxingControls) scanZxingControls.stop(); } catch (err) { /* ignore */ }
+    scanZxing = null;
+    scanZxingControls = null;
+  }
   if (scanStream) {
     scanStream.getTracks().forEach((t2) => t2.stop());
     scanStream = null;
