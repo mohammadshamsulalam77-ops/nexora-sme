@@ -153,6 +153,7 @@ function buildNav() {
         ['pos', 'navPos'],
         ['products', 'navProducts'],
         ['customers', 'navCustomers'],
+        ['expenses', 'navExpenses'],
         ['sales', 'navSales']
       ];
   for (const [id, key] of tabs) {
@@ -185,6 +186,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'pos') renderPOS(keepCart);
   else if (currentTab === 'products') renderProducts();
   else if (currentTab === 'customers') renderCustomers();
+  else if (currentTab === 'expenses') renderExpenses();
   else if (currentTab === 'sales') renderSales();
 }
 
@@ -385,6 +387,16 @@ async function renderDashboard() {
           <div class="stat-value">${taka(r.stockValue)}</div>
           <div class="stat-sub">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
         </div>
+        <div class="stat-card sc-pink">
+          <div class="stat-icon">💸</div>
+          <div class="stat-label">${esc(t('dashExpense'))}</div>
+          <div class="stat-value">${taka(r.todayExpense)}</div>
+        </div>
+        <div class="stat-card ${r.monthNet >= 0 ? 'sc-green' : 'sc-orange'}">
+          <div class="stat-icon">📊</div>
+          <div class="stat-label">${esc(t('dashNetProfit'))}</div>
+          <div class="stat-value ${r.monthNet >= 0 ? 'good' : 'bad'}">${taka(r.monthNet)}</div>
+        </div>
       </div>
 
       <div class="quick-actions">
@@ -395,11 +407,11 @@ async function renderDashboard() {
       </div>
 
       <div class="card">
-        <h3>${esc(t('lowStockTitle'))}</h3>
+        <h3>${esc(t('lowStockTitle'))} <span class="badge ${r.lowStockCount > 0 ? 'badge-orange' : 'badge-green'}">${fmt(r.lowStockCount)}</span></h3>
         ${r.lowStock.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noLowStock')) + '</p>'
           : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thStock'))}</th></tr></thead><tbody>
-              ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${fmt(p.stock)}</span></td></tr>`).join('')}
+              ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td></tr>`).join('')}
             </tbody></table></div>`}
       </div>
 
@@ -635,6 +647,7 @@ async function submitSale() {
       })
     );
     renderPOS();
+    if (window.printReceipt) window.printReceipt(sale);
   } catch (err) {
     toast(terr(err), true);
   }
@@ -663,6 +676,7 @@ async function renderProducts() {
             <div><label id="buy-price-label">${esc(t('buyPrice', { unit: t('unitBase') }))}</label><input name="buyPrice" type="number" min="0" step="0.01" dir="ltr" /></div>
             <div><label id="sell-price-label">${esc(t('sellPrice', { unit: t('unitBase') }))} *</label><input name="sellPrice" type="number" min="0" step="0.01" required dir="ltr" /></div>
             <div><label id="stock-label">${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
+            <div><label>${esc(t('lowStockThreshold'))}</label><input name="lowStock" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('lowStockThresholdPh'))}" /></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>
@@ -727,7 +741,7 @@ function renderProductTable() {
               <td dir="ltr">${esc(p.barcode || '—')}</td>
               <td>${taka(p.buyPrice)}</td>
               <td>${taka(p.sellPrice)}</td>
-              <td><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= 5 ? 'badge-orange' : 'badge-green'}">${fmt(p.stock)}</span></td>
+              <td><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= (p.lowStock || 5) ? 'badge-orange' : 'badge-green'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td>
               <td>
                 <button class="btn btn-sm btn-blue" onclick="addStock('${p.id}', ${p.stock})">${esc(t('addStockBtn'))}</button>
                 <button class="btn btn-sm btn-danger" onclick="deleteProduct('${p.id}')">${esc(t('btnDelete'))}</button>
@@ -909,6 +923,62 @@ window.payDue = (id, name, due) => {
   });
 };
 
+/* ---------------- দোকান: খরচের হিসাব ---------------- */
+
+async function renderExpenses() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>💸 ' + esc(t('navExpenses').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const r = await api('/api/expenses?range=month');
+    main.innerHTML = `
+      <div class="card">
+        <h2>💸 ${esc(t('expenseTitle'))}</h2>
+        <form id="expense-form">
+          <label>${esc(t('expenseNote'))}</label>
+          <input name="note" placeholder="${esc(t('expenseNotePh'))}" />
+          <label>${esc(t('expenseAmount'))} *</label>
+          <input name="amount" type="number" min="0" step="0.01" required dir="ltr" />
+          <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('expenseAddBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="section-row">
+          <h2>${esc(t('expenseListTitle'))}</h2>
+          <strong style="color:var(--orange)">${esc(t('thTotal'))}: ${taka(r.total)}</strong>
+        </div>
+        ${r.expenses.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noExpenses')) + '</p>'
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('expenseNote'))}</th><th>${esc(t('thAmount'))}</th><th>${esc(t('thActions'))}</th></tr></thead><tbody>
+              ${r.expenses.map((e) => `<tr><td>${dt(e.createdAt)}</td><td>${esc(e.note || '—')}</td><td style="color:var(--red)">${taka(e.amount)}</td><td><button class="btn btn-sm btn-danger" onclick="deleteExpense('${e.id}')">${esc(t('btnDelete'))}</button></td></tr>`).join('')}
+            </tbody></table></div>`}
+      </div>`;
+
+    $('#expense-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await api('/api/expenses', { method: 'POST', body });
+        toast(t('expenseAddedToast'));
+        renderExpenses();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.deleteExpense = async (id) => {
+  try {
+    await api('/api/expenses/' + id + '/delete', { method: 'POST' });
+    toast(t('expenseDeleteToast'));
+    renderExpenses();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
 /* ---------------- দোকান: বিক্রির তালিকা ---------------- */
 
 async function renderSales() {
@@ -922,7 +992,7 @@ async function renderSales() {
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
-              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
               <tbody>
                 ${sales.map((s) => `
                   <tr>
@@ -933,6 +1003,7 @@ async function renderSales() {
                       ? '<span class="badge badge-green">' + esc(t('cashBadge')) + '</span>'
                       : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
                     <td style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
+                    <td><button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button></td>
                   </tr>`).join('')}
               </tbody>
             </table></div>`}
