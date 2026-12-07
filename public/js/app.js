@@ -471,6 +471,15 @@ async function renderPOS(keepCart = false) {
           <button type="button" id="type-cash" class="active-cash">${esc(t('cashSale'))}</button>
           <button type="button" id="type-due">${esc(t('dueSale'))}</button>
         </div>
+        <div id="method-fields" style="margin-top:10px">
+          <label>${esc(t('payMethodLabel'))}</label>
+          <select id="pay-method">
+            <option value="cash">${esc(t('methodCash'))}</option>
+            <option value="bkash">${esc(t('methodBkash'))}</option>
+            <option value="nagad">${esc(t('methodNagad'))}</option>
+            <option value="bank">${esc(t('methodBank'))}</option>
+          </select>
+        </div>
         <div id="due-fields" class="hidden">
           <label>${esc(t('customerNameLabel'))} *</label>
           <input id="due-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
@@ -512,6 +521,8 @@ function setSaleType(type) {
   $('#type-cash').className = type === 'cash' ? 'active-cash' : '';
   $('#type-due').className = type === 'due' ? 'active-due' : '';
   $('#due-fields').classList.toggle('hidden', type !== 'due');
+  const mf = $('#method-fields');
+  if (mf) mf.classList.toggle('hidden', type !== 'cash');
 }
 
 async function scanToCart(code) {
@@ -634,6 +645,10 @@ async function submitSale() {
     customerName: saleType === 'due' ? $('#due-name').value.trim() : '',
     customerPhone: saleType === 'due' ? $('#due-phone').value.trim() : ''
   };
+  if (saleType === 'cash') {
+    const mEl = $('#pay-method');
+    body.paymentMethod = mEl && ['bkash', 'nagad', 'bank'].includes(mEl.value) ? mEl.value : 'cash';
+  }
   if (saleType === 'due' && !body.customerName) {
     return toast(t('err.NEED_DUE_CUSTOMER'), true);
   }
@@ -944,7 +959,10 @@ async function renderExpenses() {
       <div class="card">
         <div class="section-row">
           <h2>${esc(t('expenseListTitle'))}</h2>
-          <strong style="color:var(--orange)">${esc(t('thTotal'))}: ${taka(r.total)}</strong>
+          <div style="display:flex;gap:8px;align-items:center">
+            <strong style="color:var(--orange)">${esc(t('thTotal'))}: ${taka(r.total)}</strong>
+            <button class="btn btn-ghost btn-sm" onclick="downloadCsv('expenses')">${esc(t('csvBtn'))}</button>
+          </div>
         </div>
         ${r.expenses.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noExpenses')) + '</p>'
@@ -988,7 +1006,10 @@ async function renderSales() {
     const { sales } = await api('/api/sales?range=week');
     main.innerHTML = `
       <div class="card">
-        <h2>${esc(t('salesTitle', { n: fmt(sales.length) }))}</h2>
+        <div class="section-row">
+          <h2>${esc(t('salesTitle', { n: fmt(sales.length) }))}</h2>
+          <button class="btn btn-ghost btn-sm" onclick="downloadCsv('sales')">${esc(t('csvBtn'))}</button>
+        </div>
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
@@ -999,11 +1020,16 @@ async function renderSales() {
                     <td>${dt(s.createdAt)}</td>
                     <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}</td>
                     <td><strong>${taka(s.total)}</strong></td>
-                    <td>${s.type === 'cash'
-                      ? '<span class="badge badge-green">' + esc(t('cashBadge')) + '</span>'
-                      : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
+                    <td>${s.returned
+                      ? '<span class="badge badge-red">' + esc(t('returnedBadge')) + '</span>'
+                      : s.type === 'cash'
+                        ? '<span class="badge ' + (s.paymentMethod && s.paymentMethod !== 'cash' ? 'badge-blue' : 'badge-green') + '">' + esc(s.paymentMethod && s.paymentMethod !== 'cash' ? t('method' + s.paymentMethod.charAt(0).toUpperCase() + s.paymentMethod.slice(1)) : t('cashBadge')) + '</span>'
+                        : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
                     <td style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
-                    <td><button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button></td>
+                    <td>
+                      <button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button>
+                      ${!s.returned ? `<button class="btn btn-sm btn-danger" onclick="returnSale('${s.id}')">${esc(t('returnBtn'))}</button>` : ''}
+                    </td>
                   </tr>`).join('')}
               </tbody>
             </table></div>`}
@@ -1012,6 +1038,36 @@ async function renderSales() {
     toast(terr(err), true);
   }
 }
+
+window.returnSale = async (id) => {
+  if (!confirm(t('returnConfirm'))) return;
+  try {
+    await api('/api/sales/' + id + '/return', { method: 'POST' });
+    toast(t('returnDoneToast'));
+    renderSales();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.downloadCsv = async (kind) => {
+  try {
+    const token = localStorage.getItem('nexora_token');
+    const res = await fetch('/api/export/' + kind + '.csv', {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!res.ok) throw new Error('SERVER_ERROR');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'nexora-' + kind + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(t('csvToast'));
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
 
 /* ---------------- বারকোড স্ক্যানার ---------------- */
 

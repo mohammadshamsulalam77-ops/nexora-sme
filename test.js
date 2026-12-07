@@ -252,7 +252,8 @@ async function run() {
     r = await api('POST', '/api/login', { username: 'rahman', password: 'newpass9' }, false);
     assert(r.status === 200, 'নতুন পাসওয়ার্ডে লগইন হয়');
 
-    // খরচের হিসাব
+    // খরচের হিসাব (দোকান ইউজার হিসেবে)
+    token = shopToken;
     r = await api('POST', '/api/expenses', { note: 'দোকান ভাড়া', amount: 500 });
     assert(r.status === 200 && r.data.expense.amount === 500, 'খরচ যোগ হয় (৳৫০০)');
 
@@ -292,6 +293,66 @@ async function run() {
     assert(soapLow && soapLow.stock === 8, 'সাবান (স্টক ৮, লেভেল ১২) লো-স্টক তালিকায়');
     assert(r.data.lowStockCount >= 1, 'লো-স্টক সংখ্যা রিপোর্টে আসে');
 
+    // পেমেন্ট মেথড
+    r = await api('POST', '/api/products', { name: 'চিপস', sellPrice: 20, buyPrice: 12, stock: 50 });
+    const chipsId = r.data.product.id;
+
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 5 }], type: 'cash', paymentMethod: 'bkash' });
+    assert(r.status === 200 && r.data.sale.paymentMethod === 'bkash', 'বিকাশে বিক্রি হয় (মেথড সংরক্ষিত)');
+    const bkashSaleId = r.data.sale.id;
+
+    r = await api('GET', '/api/reports');
+    assert(r.data.todayMethods.bkash === 100, 'রিপোর্টে বিকাশের বিক্রি ৳১০০');
+
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 1 }], type: 'cash', paymentMethod: 'rocket' });
+    assert(r.status === 200 && r.data.sale.paymentMethod === 'cash', 'অজানা মেথড হলে ডিফল্ট ক্যাশ');
+
+    // সেল রিটার্ন (নগদ বিক্রি)
+    r = await api('GET', '/api/products');
+    let chips = r.data.products.find((p) => p.id === chipsId);
+    assert(chips.stock === 44, 'বিক্রির পর চিপস স্টক ৪৪');
+
+    r = await api('POST', '/api/sales/' + bkashSaleId + '/return');
+    assert(r.status === 200 && r.data.sale.returned === true, 'বিক্রি ফেরত নেওয়া হয়');
+
+    r = await api('GET', '/api/products');
+    chips = r.data.products.find((p) => p.id === chipsId);
+    assert(chips.stock === 49, 'ফেরতের পর স্টকে ফেরত (৪৯)');
+
+    r = await api('POST', '/api/sales/' + bkashSaleId + '/return');
+    assert(r.status === 400, 'একই বিক্রি দ্বিতীয়বার ফেরত হয় না');
+
+    r = await api('GET', '/api/reports');
+    assert(r.data.today.total === 8665, 'ফেরত হওয়া বিক্রি রিপোর্টের মোট থেকে বাদ (৳৮৬৬৫)');
+    assert(r.data.todayMethods.bkash === 0, 'ফেরতের পর বিকাশের টাকা শূন্য');
+
+    // সেল রিটার্ন (বাকি বিক্রি → কাস্টমারের বাকি কমে)
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 10 }], type: 'due', customerName: 'রিটার্ন টেস্ট', customerPhone: '01700000077' });
+    const dueRetId = r.data.sale.id;
+    r = await api('GET', '/api/customers');
+    let rc = r.data.customers.find((c) => c.phone === '01700000077');
+    assert(rc && rc.due === 200, 'বাকি বিক্রির পর কাস্টমারের বাকি ৳২০০');
+
+    r = await api('POST', '/api/sales/' + dueRetId + '/return');
+    assert(r.status === 200, 'বাকি বিক্রি ফেরত হয়');
+    r = await api('GET', '/api/customers');
+    rc = r.data.customers.find((c) => c.phone === '01700000077');
+    assert(rc.due === 0, 'ফেরতের পর কাস্টমারের বাকি ০');
+
+    // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
+    const csvRes = await fetch(BASE + '/api/export/sales.csv', { headers: { Authorization: 'Bearer ' + token } });
+    const csvBytes = Buffer.from(await csvRes.arrayBuffer());
+    const csvTxt = csvBytes.toString('utf8');
+    assert(csvRes.status === 200 && csvBytes[0] === 0xef && csvBytes[1] === 0xbb && csvBytes[2] === 0xbf,
+      'সেলস CSV BOM সহ আসে (Excel-এ বাংলা ঠিক দেখাবে)');
+    assert(csvTxt.includes('Total') && csvTxt.includes('Returned') && csvTxt.includes('bkash'),
+      'সেলস CSV হেডার + পেমেন্ট মেথড সহ');
+
+    const csvExp = await fetch(BASE + '/api/export/expenses.csv', { headers: { Authorization: 'Bearer ' + token } });
+    const csvExpTxt = await csvExp.text();
+    assert(csvExp.status === 200 && csvExpTxt.includes('Description') && csvExpTxt.includes('120.5'),
+      'খরচ CSV ডাউনলোড হয়');
+
     // স্ট্যাটিক ফাইল
     const page = await fetch(BASE + '/');
     const html = await page.text();
@@ -300,6 +361,9 @@ async function run() {
     const appTxt = await (await fetch(BASE + '/js/app.js')).text();
     assert(i18nTxt.includes('navExpenses') && appTxt.includes('renderExpenses'), 'খরচের পেজ কোডে আছে (i18n + app)');
     assert(appTxt.includes('lowStockThreshold') && appTxt.includes('lowStockCount'), 'লো-স্টক অ্যালার্ট কোডে আছে');
+    assert(appTxt.includes('pay-method') && appTxt.includes('returnSale') && appTxt.includes('downloadCsv'), 'পেমেন্ট মেথড / ফেরত / CSV কোডে আছে');
+    const i18nFull = i18nTxt;
+    assert(i18nFull.includes('methodBkash') && i18nFull.includes('ALREADY_RETURNED'), 'পেমেন্ট/ফেরত ভাষা কী আছে');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {
