@@ -61,6 +61,11 @@ async function run() {
     r = await api('POST', '/api/login', { username: 'rahman', password: 'shop123' }, false);
     assert(r.status === 200, 'দোকান ইউজার লগইন');
     token = r.data.token;
+    const shopToken = token;
+
+    // শপ ইউজার ব্যাকআপ এক্সপোর্ট পারবে না
+    r = await api('GET', '/api/export');
+    assert(r.status === 403, 'শপ ইউজার ব্যাকআপ এক্সপোর্ট পারবে না');
 
     // প্রোডাক্ট
     r = await api('POST', '/api/products', {
@@ -224,6 +229,12 @@ async function run() {
     // QR লাইব্রেরি
     const qrLib = await fetch(BASE + '/js/vendor/qrcode.min.js');
     assert(qrLib.status === 200, 'QR লাইব্রেরি লোড হয়');
+
+    // ওনার ব্যাকআপ এক্সপোর্ট
+    token = ownerToken;
+    r = await api('GET', '/api/export');
+    assert(r.status === 200 && r.data.shops && r.data.users && r.data.sales && r.data.sessions.length === 0,
+      'ওনার ব্যাকআপ ডাউনলোড (সেশন টোকেন ছাড়া)');
 
     // ওনার: ইউজারনেম/পাসওয়ার্ড পরিবর্তন
     r = await api('POST', '/api/shops/' + shopId + '/credentials', {

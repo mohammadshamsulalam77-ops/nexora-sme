@@ -63,6 +63,23 @@ window.copyLoginLink = async () => {
   if (await copyText(window.location.origin)) toast(t('copiedToast'));
 };
 
+window.backupData = async () => {
+  try {
+    const token = localStorage.getItem('nexora_token');
+    const res = await fetch('/api/export', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) throw new Error('SERVER_ERROR');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'nexora-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(t('backupToast'));
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
 window.shareShop = async (name, username, password) => {
   const message = t('shareMessage', {
     link: window.location.origin,
@@ -195,6 +212,7 @@ async function renderShops() {
         <div class="link-box">
           <code id="login-link">${esc(window.location.origin)}</code>
           <button class="btn btn-blue btn-sm" onclick="copyLoginLink()">${esc(t('copyBtn'))}</button>
+          <button class="btn btn-ghost btn-sm" onclick="backupData()">${esc(t('backupBtn'))}</button>
         </div>
         <p style="margin-top:10px;color:var(--muted);font-size:13.5px">${esc(t('loginLinkHint'))}</p>
       </div>
