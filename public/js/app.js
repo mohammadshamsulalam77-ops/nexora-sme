@@ -890,6 +890,7 @@ function openScanner(callback) {
   $('#scan-modal').classList.remove('hidden');
   $('#scan-status').textContent = t('scanStarting');
   startScanner();
+  startMobileScan();
 }
 
 function closeScanner() {
@@ -904,6 +905,10 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     $('#mobile-scan-status').textContent = t('mobileScanClosed');
     return;
   }
+  await startMobileScan();
+});
+
+async function startMobileScan() {
   $('#mobile-scan-status').textContent = t('mobileScanStarting');
   try {
     const { token } = await api('/api/scan/session', { method: 'POST' });
@@ -925,6 +930,7 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     $('#mobile-scan-btn').textContent = t('mobileScanStop');
     $('#mobile-scan-box').classList.remove('hidden');
     $('#mobile-scan-status').textContent = t('mobileScanWaiting');
+    return true;
     mobileScan.timer = setInterval(async () => {
       if (!mobileScan) return;
       try {
@@ -949,8 +955,9 @@ $('#mobile-scan-btn').addEventListener('click', async () => {
     }, 1200);
   } catch (err) {
     $('#mobile-scan-status').textContent = terr(err);
+    return false;
   }
-});
+}
 
 function stopMobileScan() {
   if (mobileScan) {
