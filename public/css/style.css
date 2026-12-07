@@ -676,3 +676,34 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   #print-area .rc-due { color: #000; font-weight: 700; }
   #print-area .rc-cash { font-weight: 700; }
 }
+
+/* POS কাস্টমার সার্চ + ওয়ারেন্টি/IMEI */
+.cust-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: #eef4ff;
+  border: 1px solid #c7d7f5;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.cust-chip .mem-mini {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1d4ed8;
+  border-bottom: 1px dashed #1d4ed8;
+  margin-left: 6px;
+}
+.cart-imei {
+  flex: 1 1 100%;
+  font-size: 13.5px;
+  padding: 7px 9px;
+  border: 1px dashed #a78bfa;
+  border-radius: 8px;
+  background: #faf8ff;
+  text-align: left;
+  width: 100%;
+}

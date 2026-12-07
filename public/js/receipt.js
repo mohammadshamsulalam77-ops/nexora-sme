@@ -77,6 +77,19 @@ function drawReceiptCanvas(sale, W) {
       else add(ln, fBody);
     });
     add('   ' + (typeof fmt === 'function' ? fmt(it.qty) : it.qty) + ' × ' + receiptMoney(it.price), fSmall, { gap: 2 });
+    if (it.imei) {
+      add('   ' + (typeof t === 'function' ? t('rcptImei') : 'IMEI') + ': ' + it.imei, fSmall, { gap: 1 });
+    }
+    if (it.warrantyMonths > 0) {
+      const wEnd = it.warrantyEnd
+        ? (typeof dfull === 'function' ? dfull(it.warrantyEnd) : new Date(it.warrantyEnd).toLocaleDateString())
+        : '';
+      add(
+        '   🛡️ ' + (typeof t === 'function' ? t('warrantyBadge', { n: (typeof fmt === 'function' ? fmt(it.warrantyMonths) : it.warrantyMonths) }) : it.warrantyMonths + ' mo') + (wEnd ? ' · ' + wEnd : ''),
+        fSmall,
+        { gap: 1 }
+      );
+    }
   }
   const totalQty = (sale.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
   add(
@@ -205,9 +218,14 @@ window.printReceiptBt = async (canvas) => {
 
 function printReceiptBrowser(sale) {
   const shop = receiptShop();
-  const rows = (sale.items || []).map((it) =>
-    `<tr><td><strong>${esc(it.name)}</strong><div class="rc-sub">${fmt(it.qty)} × ${receiptMoney(it.price)}</div></td><td class="rc-r"><strong>${receiptMoney(it.qty * it.price)}</strong></td></tr>`
-  ).join('');
+  const rows = (sale.items || []).map((it) => {
+    const sub = `${fmt(it.qty)} × ${receiptMoney(it.price)}`
+      + (it.imei ? `<br />IMEI: ${esc(it.imei)}` : '')
+      + (it.warrantyMonths > 0
+        ? `<br />🛡️ ${esc(t('warrantyBadge', { n: fmt(it.warrantyMonths) }))}${it.warrantyEnd ? ' · ' + esc(dfull(it.warrantyEnd)) : ''}`
+        : '');
+    return `<tr><td><strong>${esc(it.name)}</strong><div class="rc-sub">${sub}</div></td><td class="rc-r"><strong>${receiptMoney(it.qty * it.price)}</strong></td></tr>`;
+  }).join('');
   const totalQty = (sale.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
   const itemsCount = t('rcptItemsCount', { n: fmt(sale.items.length), q: fmt(totalQty) });
   const payLabel = sale.type === 'due'
