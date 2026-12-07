@@ -22,7 +22,7 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-  font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', sans-serif;
+  font-family: 'Hind Siliguri', 'Poppins', 'Noto Sans Bengali', 'SolaimanLipi', sans-serif;
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
@@ -112,7 +112,7 @@ body {
 
 /* ---------- টপবার ---------- */
 .topbar {
-  background: var(--blue-800);
+  background: linear-gradient(135deg, var(--blue-900) 0%, var(--blue-800) 55%, var(--blue-600) 100%);
   color: #fff;
   display: flex;
   align-items: center;
@@ -138,7 +138,10 @@ body {
   font-family: inherit;
   cursor: pointer;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
 }
+.topnav .nav-icon { margin-right: 6px; }
 .topnav button.active { background: var(--orange); color: #fff; }
 .topnav button:hover:not(.active) { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .topbar-user { display: flex; align-items: center; gap: 12px; font-size: 14px; color: #cfdcf5; }
@@ -189,32 +192,32 @@ main { padding: 22px; max-width: 1200px; margin: 0 auto; width: 100%; }
 /* ---------- কুইক-অ্যাকশন টাইল ---------- */
 .quick-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   margin-bottom: 20px;
 }
 .qa-tile {
-  border: none;
   border-radius: 14px;
-  padding: 18px 10px;
-  font-size: 15px;
+  padding: 16px 8px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: #fff;
+  color: var(--blue-800);
   cursor: pointer;
   font-family: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   box-shadow: var(--shadow);
   transition: transform 0.1s, filter 0.15s;
 }
-.qa-tile:hover { filter: brightness(1.08); }
+.qa-tile:hover { filter: brightness(0.98); }
 .qa-tile:active { transform: scale(0.97); }
 .qa-tile .qa-icon { font-size: 28px; line-height: 1; }
-.qa-purple { background: linear-gradient(135deg, #8b5cf6, #7c3aed); }
-.qa-green { background: linear-gradient(135deg, #22a04f, var(--green)); }
-.qa-blue { background: linear-gradient(135deg, var(--blue-600), var(--blue-800)); }
+.qa-c-orange { background: #fff4ea; border: 1.5px solid #ffd9b3; }
+.qa-c-green { background: #f0fdf4; border: 1.5px solid #bbf7d0; }
+.qa-c-blue { background: #eef3fb; border: 1.5px solid #c7d7f2; }
+.qa-c-purple { background: #f5f3ff; border: 1.5px solid #ddd6fe; }
 
 /* ---------- ড্যাশবোর্ড তারিখ ব্যানার ---------- */
 .dash-date {
@@ -507,39 +510,72 @@ tr:hover td { background: #fafcff; }
 }
 
 @media (max-width: 640px) {
-  body { font-size: 15px; -webkit-text-size-adjust: 100%; }
+  body {
+    font-size: 15px;
+    -webkit-text-size-adjust: 100%;
+    background: linear-gradient(180deg, #0a2461 0%, #123f9e 55%, #1a4db3 100%);
+    background-attachment: fixed;
+    color: var(--text);
+  }
 
-  /* টপবার: প্রথম সারিতে লোগো+ভাষা+লগআউট, নিচে আলাদা স্ক্রলেবল মেনু */
-  .topbar { padding: 8px 12px; gap: 10px; }
-  .topbar-logo { width: 32px; height: 32px; }
-  .topbar-title { font-size: 15px; }
+  /* টপবার: লোগো + ছোট ব্র্যান্ড + বড় দোকানের নাম; ডানে ভাষা + লগআউট; নিচে আইকন-টাইল মেনু */
+  .topbar { padding: 10px 12px 6px; gap: 10px; }
+  .topbar-logo { width: 34px; height: 34px; }
+  .topbar-title { font-size: 12.5px; font-weight: 600; color: #b8c7e8; }
+  .topbar-shop { font-size: 19px; font-weight: 800; color: #fff; line-height: 1.2; }
   .topnav {
     order: 5;
     flex-basis: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
-    padding-bottom: 4px;
+    gap: 8px;
+    padding: 8px 10px;
+    margin: 0 -12px;
+    background: rgba(255, 255, 255, 0.1);
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
   .topnav::-webkit-scrollbar { display: none; }
-  .topnav button { flex: 0 0 auto; padding: 9px 15px; font-size: 14px; white-space: nowrap; }
+  .topnav button {
+    flex: 1 0 auto;
+    min-width: 68px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    background: var(--blue-700);
+    border-radius: 12px;
+    padding: 10px 10px 8px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .topnav .nav-icon { margin-right: 0; font-size: 22px; line-height: 1; }
+  .topnav button.active { background: var(--orange); color: #fff; }
   .topbar-user { margin-left: auto; gap: 8px; }
   #topbar-username { display: none; }
+  .lang-toggle.on-dark button { padding: 6px 10px; font-size: 12px; }
 
   main { padding: 12px; }
-  .card { padding: 14px; margin-bottom: 14px; border-radius: 10px; }
+  .card { padding: 14px; margin-bottom: 14px; border-radius: 12px; }
   .card h2 { font-size: 17px; }
-  .section-row h2 { font-size: 17px; }
+  .section-row h2 { font-size: 17px; color: var(--blue-800); }
+  .footer { color: #cfdcf5; }
+  .footer a { color: #ffb27a; }
 
   .stats-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .stat-card { padding: 12px 14px; }
   .stat-value { font-size: 18px; }
   .stat-icon { font-size: 22px; margin-bottom: 6px; }
   .quick-actions { gap: 8px; }
-  .qa-tile { padding: 14px 6px; font-size: 13.5px; border-radius: 12px; }
+  .qa-tile { padding: 12px 4px; font-size: 12px; border-radius: 12px; }
   .qa-tile .qa-icon { font-size: 24px; }
-  .dash-date { font-size: 14px; padding: 12px 14px; }
+  .dash-date {
+    font-size: 14px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow: none;
+  }
   .dash-date strong { font-size: 15px; }
 
   /* iOS-এ ফোকাসে জুম এড়াতে ইনপুটে 16px */
