@@ -414,6 +414,68 @@ async function run() {
     assert(r.data.lastBackup !== null && typeof r.data.lastBackup.time === 'number',
       'রিপোর্টে শেষ অটো ব্যাকআপের সময় আসে');
 
+    // সেলার (প্রতি দোকানে সর্বোচ্চ ৫ জন, ৪ সংখ্যার ইউনিক কোড, আলাদা লগইন)
+    r = await api('POST', '/api/sellers', { name: 'সেলার রহিম', username: 'sellerone', password: 'sell1234' });
+    assert(r.status === 200 && /^\d{4}$/.test(r.data.seller.sellerCode || ''),
+      'সেলার তৈরি হয়, ৪ সংখ্যার কোড পাওয়া যায়');
+    const sellerOneId = r.data.seller.id;
+    const sellerOneName = r.data.seller.sellerName;
+
+    r = await api('POST', '/api/sellers', { name: 'X', username: 'rahman', password: 'sell1234' });
+    assert(r.status === 400 && r.data.error === 'USERNAME_TAKEN', 'সেলারের ইউজারনেমও ইউনিক হতে হবে');
+
+    r = await api('POST', '/api/login', { username: 'sellerone', password: 'sell1234' }, false);
+    assert(r.status === 200 && r.data.user.role === 'seller', 'সেলার নিজের আইডিতে লগইন করতে পারে');
+    const sellerToken = r.data.token;
+    token = sellerToken;
+
+    r = await api('GET', '/api/me');
+    assert(r.status === 200 && r.data.sellerName === 'সেলার রহিম' && r.data.sellerCode,
+      'সেলারের নাম ও কোড /api/me-তে আসে');
+
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 4 }] });
+    assert(r.status === 200 && r.data.sale.sellerName === sellerOneName,
+      'সেলারের বিক্রিতে তার নাম জমা হয়');
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 5 }], type: 'due', customerName: 'সেলার বাকি', customerPhone: '01700000095' });
+    assert(r.status === 200, 'সেলার বাকির বিক্রিও করতে পারে');
+
+    r = await api('GET', '/api/reports');
+    const st = r.data.sellerStats.find((s) => s.name === sellerOneName);
+    assert(st && st.monthTotal === 180 && st.monthDue === 100,
+      'রিপোর্টে সেলার অনুযায়ী হিসাব আসে (বিক্রি ১৮০, বাকি ১০০ উঠানো)');
+    const ownerStat = r.data.sellerStats.find((s) => s.role === 'shop');
+    assert(ownerStat && ownerStat.monthTotal > 0, 'দোকান-মালিকের নিজের বিক্রিও আলাদা গোনা হয়');
+
+    token = shopToken;
+    r = await api('POST', '/api/sellers/' + sellerOneId + '/toggle');
+    assert(r.status === 200 && r.data.seller.active === false, 'সেলার বন্ধ করা যায়');
+    r = await api('POST', '/api/login', { username: 'sellerone', password: 'sell1234' }, false);
+    assert(r.status === 403, 'বন্ধ সেলার লগইন করতে পারে না');
+    r = await api('POST', '/api/sellers/' + sellerOneId + '/toggle');
+    assert(r.status === 200 && r.data.seller.active === true, 'সেলার আবার চালু করা যায়');
+
+    r = await api('POST', '/api/sellers/' + sellerOneId + '/password', { password: 'sell9999' });
+    assert(r.status === 200, 'সেলারের পাসওয়ার্ড বদলানো যায়');
+    r = await api('POST', '/api/login', { username: 'sellerone', password: 'sell9999' }, false);
+    assert(r.status === 200, 'নতুন পাসওয়ার্ডে সেলার লগইন করে');
+
+    r = await api('POST', '/api/sellers', { name: 'সে২', username: 'sellertwo', password: 'sell1234' });
+    assert(r.status === 200, 'দ্বিতীয় সেলার যোগ হয়');
+    r = await api('POST', '/api/sellers', { name: 'সে৩', username: 'sellerthree', password: 'sell1234' });
+    r = await api('POST', '/api/sellers', { name: 'সে৪', username: 'sellerfour', password: 'sell1234' });
+    r = await api('POST', '/api/sellers', { name: 'সে৫', username: 'sellerfive', password: 'sell1234' });
+    assert(r.status === 200, 'পঞ্চম সেলার পর্যন্ত যোগ হয়');
+    r = await api('POST', '/api/sellers', { name: 'সে৬', username: 'sellersix', password: 'sell1234' });
+    assert(r.status === 400 && r.data.error === 'SELLER_LIMIT', '৬ষ্ঠ সেলার যোগ হয় না (সীমা ৫)');
+
+    token = shopToken;
+    r = await api('POST', '/api/sellers/' + sellerOneId + '/delete');
+    assert(r.status === 200, 'সেলার মুছে ফেলা যায়');
+    r = await api('POST', '/api/sellers', { name: 'নতুন সেলার', username: 'sellernew', password: 'sell1234' });
+    assert(r.status === 200, 'মুছে ফেললে আবার জায়গা ফাঁকা হয়, নতুন সেলার যোগ হয়');
+
+    token = shopToken;
+
     // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
     const csvRes = await fetch(BASE + '/api/export/sales.csv', { headers: { Authorization: 'Bearer ' + token } });
     const csvBytes = Buffer.from(await csvRes.arrayBuffer());
@@ -441,6 +503,8 @@ async function run() {
     assert(i18nFull.includes('methodBkash') && i18nFull.includes('ALREADY_RETURNED'), 'পেমেন্ট/ফেরত ভাষা কী আছে');
     assert(appTxt.includes('renderEmi') && appTxt.includes('type-emi') && appTxt.includes('mem-link'),
       'কিস্তি পেজ ও মেম্বারশিপ কোডে আছে (app)');
+    assert(appTxt.includes('renderSellers') && appTxt.includes('sellerStats'), 'সেলার পেজ ও রিপোর্ট কোডে আছে (app)');
+    assert(i18nFull.includes('navSellers') && i18nFull.includes('SELLER_LIMIT'), 'সেলার ভাষা কী আছে');
     assert(i18nFull.includes('navEmi') && i18nFull.includes('customerAddedMemToast'), 'কিস্তি/মেম্বারশিপ ভাষা কী আছে');
     const receiptTxt = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(receiptTxt.includes("t('rcptMembership')"), 'রিসিটে মেম্বারশিপ নং কোডে আছে');

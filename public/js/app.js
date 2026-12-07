@@ -137,7 +137,10 @@ async function checkSession() {
 function enterApp() {
   $('#login-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
-  $('#topbar-username').textContent = me.username;
+  $('#topbar-username').textContent =
+    me.role === 'seller' && me.sellerName
+      ? me.sellerName + (me.sellerCode ? ' · ' + me.sellerCode : '')
+      : me.username;
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   buildNav();
   navigate(me.role === 'owner' ? 'shops' : 'dashboard');
@@ -148,15 +151,26 @@ function buildNav() {
   nav.innerHTML = '';
   const tabs = me.role === 'owner'
     ? [['shops', 'navShops'], ['newshop', 'navNewShop']]
-    : [
-        ['dashboard', 'navDashboard'],
-        ['pos', 'navPos'],
-        ['products', 'navProducts'],
-        ['customers', 'navCustomers'],
-        ['expenses', 'navExpenses'],
-        ['emi', 'navEmi'],
-        ['sales', 'navSales']
-      ];
+    : me.role === 'seller'
+      ? [
+          ['dashboard', 'navDashboard'],
+          ['pos', 'navPos'],
+          ['products', 'navProducts'],
+          ['customers', 'navCustomers'],
+          ['expenses', 'navExpenses'],
+          ['emi', 'navEmi'],
+          ['sales', 'navSales']
+        ]
+      : [
+          ['dashboard', 'navDashboard'],
+          ['pos', 'navPos'],
+          ['products', 'navProducts'],
+          ['customers', 'navCustomers'],
+          ['expenses', 'navExpenses'],
+          ['emi', 'navEmi'],
+          ['sellers', 'navSellers'],
+          ['sales', 'navSales']
+        ];
   for (const [id, key] of tabs) {
     const btn = document.createElement('button');
     const label = t(key);
@@ -189,6 +203,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'customers') renderCustomers();
   else if (currentTab === 'expenses') renderExpenses();
   else if (currentTab === 'emi') renderEmi();
+  else if (currentTab === 'sellers') renderSellers();
   else if (currentTab === 'sales') renderSales();
 }
 
@@ -436,6 +451,35 @@ async function renderDashboard() {
               ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td class="ta-r"><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td></tr>`).join('')}
             </tbody></table></div>`}
       </div>
+
+      ${(r.sellerStats || []).length > 0
+        ? `<div class="card">
+            <h3>${esc(t('sellerStatsTitle'))}</h3>
+            <div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('thSeller'))}</th>
+                <th class="ta-r">${esc(t('sellerTodayCol'))}</th>
+                <th class="ta-r">${esc(t('sellerMonthCol'))}</th>
+                <th class="ta-r">${esc(t('sellerDueRaised'))}</th>
+                <th class="ta-r">${esc(t('sellerDueCollected'))}</th>
+              </tr></thead>
+              <tbody>
+                ${r.sellerStats.map((s) => `
+                  <tr>
+                    <td><strong>${esc(s.name)}</strong>
+                      ${s.code ? `<span class="badge badge-purple" dir="ltr">${esc(s.code)}</span>` : ''}
+                      ${s.role === 'shop' ? `<small style="color:var(--muted)">${esc(t('sellerOwnerTag'))}</small>` : ''}
+                      ${!s.active ? `<span class="badge badge-red">${esc(t('sellerInactiveBadge'))}</span>` : ''}
+                    </td>
+                    <td class="ta-r">${taka(s.todayTotal)} <small style="color:var(--muted)">(${fmt(s.todayCount)})</small></td>
+                    <td class="ta-r"><strong>${taka(s.monthTotal)}</strong></td>
+                    <td class="ta-r" style="color:${s.monthDue > 0 ? 'var(--red)' : 'var(--muted)'}">${taka(s.monthDue)}</td>
+                    <td class="ta-r" style="color:var(--green)">${taka(s.monthCollected)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>`
+        : ''}
 
       <div class="card">
         <h3>${esc(t('bestSellersTitle'))}</h3>
@@ -1180,6 +1224,123 @@ window.emiPay = (id) => {
     });
 };
 
+/* ---------------- দোকান: সেলার ---------------- */
+
+async function renderSellers() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>🧑‍💼 ' + esc(t('navSellers').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { sellers, limit } = await api('/api/sellers');
+    main.innerHTML = `
+      <div class="card">
+        <div class="section-row">
+          <h2>🧑‍💼 ${esc(t('sellerTitle'))}</h2>
+          <span class="badge ${sellers.length >= limit ? 'badge-red' : 'badge-green'}">${esc(t('sellerListCount', { n: fmt(sellers.length) }))}</span>
+        </div>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">${esc(t('sellerLimitNote'))}</p>
+        ${sellers.length >= limit
+          ? ''
+          : `<form id="seller-form">
+              <div class="form-grid">
+                <div><label>${esc(t('sellerNameLabel'))} *</label><input name="name" required placeholder="${esc(t('sellerNamePh'))}" /></div>
+                <div><label>${esc(t('username'))} *</label><input name="username" required dir="ltr" autocomplete="off" /></div>
+                <div><label>${esc(t('password'))} *</label><input name="password" type="password" required minlength="4" dir="ltr" autocomplete="new-password" /></div>
+              </div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addToStockBtn'))}</button></div>
+            </form>`}
+      </div>
+      <div class="card">
+        ${sellers.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noCustomers')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('thName'))}</th><th>${esc(t('sellerCodeLabel'))}</th><th>${esc(t('username'))}</th>
+                <th>${esc(t('thStatus'))}</th><th>${esc(t('thDate'))}</th><th>${esc(t('thActions'))}</th>
+              </tr></thead>
+              <tbody>
+                ${sellers.map((s) => `
+                  <tr>
+                    <td><strong>${esc(s.sellerName)}</strong></td>
+                    <td dir="ltr"><span class="badge badge-purple">${esc(s.sellerCode)}</span></td>
+                    <td dir="ltr">${esc(s.username)}</td>
+                    <td>${s.active
+                      ? '<span class="badge badge-green">' + esc(t('sellerActiveBadge')) + '</span>'
+                      : '<span class="badge badge-red">' + esc(t('sellerInactiveBadge')) + '</span>'}</td>
+                    <td class="nowrap">${dt(s.createdAt)}</td>
+                    <td>
+                      <button class="btn btn-sm ${s.active ? 'btn-danger' : 'btn-green'}" onclick="sellerToggle('${s.id}')">${s.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
+                      <button class="btn btn-sm btn-ghost" onclick="sellerPass('${s.id}', '${esc(s.sellerName).replace(/'/g, "\\'")}')">${esc(t('sellerResetBtn'))}</button>
+                      <button class="btn btn-sm btn-danger" onclick="sellerDelete('${s.id}', '${esc(s.sellerName).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+
+    const form = $('#seller-form');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const { seller } = await api('/api/sellers', {
+            method: 'POST',
+            body: Object.fromEntries(new FormData(e.target).entries())
+          });
+          toast(t('sellerAddedToast', { code: seller.sellerCode }));
+          renderSellers();
+        } catch (err) {
+          toast(terr(err), true);
+        }
+      });
+    }
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.sellerToggle = async (id) => {
+  try {
+    await api('/api/sellers/' + id + '/toggle', { method: 'POST' });
+    renderSellers();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.sellerPass = (id, name) => {
+  openModal(`
+    <h3>${esc(t('sellerPassTitle', { name }))}</h3>
+    <form id="seller-pass-form">
+      <label>${esc(t('password'))}</label>
+      <input name="password" type="password" required minlength="4" dir="ltr" autocomplete="new-password" />
+      <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button></div>
+    </form>`);
+  $('#seller-pass-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/sellers/' + id + '/password', {
+        method: 'POST',
+        body: { password: new FormData(e.target).get('password') }
+      });
+      closeModal();
+      toast(t('sellerPassDoneToast'));
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.sellerDelete = async (id, name) => {
+  if (!confirm(t('sellerDeleteConfirm', { name }))) return;
+  try {
+    await api('/api/sellers/' + id + '/delete', { method: 'POST' });
+    toast(t('sellerDeletedToast'));
+    renderSellers();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
 window.emiDetails = async (id) => {
   openModal(`<h3>${esc(t('loading'))}</h3>`);
   try {
@@ -1237,7 +1398,8 @@ async function renderSales() {
                 ${sales.map((s) => `
                   <tr>
                     <td class="nowrap">${dt(s.createdAt)}</td>
-                    <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}</td>
+                    <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}
+                      ${s.sellerName ? `<br /><small style="color:var(--muted)">👤 ${esc(s.sellerName)}${s.sellerCode ? ' <span dir="ltr">(' + esc(s.sellerCode) + ')</span>' : ''}</small>` : ''}</td>
                     <td class="ta-r"><strong>${taka(s.total)}</strong></td>
                     <td>${s.returned
                       ? '<span class="badge badge-red">' + esc(t('returnedBadge')) + '</span>'

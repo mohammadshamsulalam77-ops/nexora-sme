@@ -241,7 +241,7 @@ route('POST', '/api/login', async (req, res) => {
   if (!user.active) {
     return send(res, 403, { error: 'ACCOUNT_DISABLED' });
   }
-  if (user.role === 'shop') {
+  if (user.role === 'shop' || user.role === 'seller') {
     const shop = shopOf(user);
     if (!shop || !shop.active) {
       return send(res, 403, { error: 'SHOP_INACTIVE' });
@@ -272,8 +272,112 @@ route('GET', '/api/me', async (req, res) => {
     username: user.username,
     role: user.role,
     shopId: user.shopId,
+    sellerName: user.sellerName || null,
+    sellerCode: user.sellerCode || null,
     shop: shop ? { id: shop.id, name: shop.name, phone: shop.phone, active: shop.active } : null
   });
+});
+
+/* ---- সেলার ---- */
+
+function genSellerCode(shopId) {
+  for (;;) {
+    const code = String(crypto.randomInt(1000, 10000));
+    if (!db.users.some((u) => u.role === 'seller' && u.shopId === shopId && u.sellerCode === code)) {
+      return code;
+    }
+  }
+}
+
+route('GET', '/api/sellers', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const sellers = db.users
+    .filter((u) => u.role === 'seller' && u.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((u) => ({
+      id: u.id,
+      sellerName: u.sellerName,
+      username: u.username,
+      sellerCode: u.sellerCode,
+      active: u.active,
+      createdAt: u.createdAt
+    }));
+  send(res, 200, { sellers, limit: 5 });
+});
+
+route('POST', '/api/sellers', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!name) return send(res, 400, { error: 'SELLER_NEED_NAME' });
+  if (!username) return send(res, 400, { error: 'NEED_USERNAME' });
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  if (db.users.some((u) => u.username === username)) {
+    return send(res, 400, { error: 'USERNAME_TAKEN' });
+  }
+  const count = db.users.filter((u) => u.role === 'seller' && u.shopId === user.shopId).length;
+  if (count >= 5) return send(res, 400, { error: 'SELLER_LIMIT' });
+  const seller = makeUser(username, password, 'seller', user.shopId);
+  seller.sellerName = name;
+  seller.sellerCode = genSellerCode(user.shopId);
+  db.users.push(seller);
+  persist();
+  send(res, 200, {
+    ok: true,
+    seller: {
+      id: seller.id,
+      sellerName: seller.sellerName,
+      username: seller.username,
+      sellerCode: seller.sellerCode,
+      active: seller.active,
+      createdAt: seller.createdAt
+    }
+  });
+});
+
+route('POST', '/api/sellers/:id/toggle', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const seller = db.users.find(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  seller.active = !seller.active;
+  persist();
+  send(res, 200, { ok: true, seller: { id: seller.id, active: seller.active } });
+});
+
+route('POST', '/api/sellers/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.users.findIndex(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  const removed = db.users.splice(idx, 1)[0];
+  db.sessions = db.sessions.filter((s) => s.userId !== removed.id);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/sellers/:id/password', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const seller = db.users.find(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  const body = await readBody(req);
+  const password = String(body.password || '');
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  seller.salt = crypto.randomBytes(8).toString('hex');
+  seller.passwordHash = hashPassword(password, seller.salt);
+  persist();
+  send(res, 200, { ok: true });
 });
 
 /* ---- ওনার: দোকান ব্যবস্থাপনা ---- */
@@ -532,6 +636,9 @@ route('POST', '/api/customers/:id/payment', async (req, res) => {
     customerId: customer.id,
     customerName: customer.name,
     amount,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username,
+    sellerCode: user.sellerCode || null,
     createdAt: Date.now()
   });
   persist();
@@ -656,6 +763,9 @@ route('POST', '/api/sales', async (req, res) => {
     customerId: customer ? customer.id : null,
     customerName: customer ? customer.name : null,
     membership: customer ? customer.membership : null,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username,
+    sellerCode: user.sellerCode || null,
     createdAt: Date.now()
   };
   if (customer && saleType === 'due') {
@@ -976,7 +1086,13 @@ route('POST', '/api/emis/:id/pay', async (req, res) => {
     emi.perInstall > 0
       ? Math.min(emi.months, Math.floor((emi.paidAmount - emi.down) / emi.perInstall + 1e-9))
       : emi.months;
-  emi.payments.push({ date: Date.now(), amount, method });
+  emi.payments.push({
+    date: Date.now(),
+    amount,
+    method,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username
+  });
   if (emi.remaining <= 0) {
     emi.status = 'completed';
     emi.nextDue = null;
@@ -1110,6 +1226,43 @@ route('GET', '/api/reports', async (req, res) => {
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 10);
 
+  const sellerUsers = db.users.filter(
+    (u) => u.shopId === user.shopId && (u.role === 'seller' || u.role === 'shop')
+  );
+  const sellerStats = sellerUsers
+    .map((u) => {
+      const mySales = activeSales.filter((s) => s.sellerId === u.id);
+      const myToday = mySales.filter((s) => s.createdAt >= start);
+      const myMonth = mySales.filter((s) => s.createdAt >= monthStart);
+      const myPayments = shopPayments.filter(
+        (p) => p.sellerId === u.id && p.createdAt >= monthStart
+      );
+      return {
+        id: u.id,
+        name: u.sellerName || u.username,
+        code: u.sellerCode || null,
+        role: u.role,
+        active: u.active,
+        todayTotal: Math.round(myToday.reduce((a, s) => a + s.total, 0) * 100) / 100,
+        todayCount: myToday.length,
+        monthTotal: Math.round(myMonth.reduce((a, s) => a + s.total, 0) * 100) / 100,
+        monthDue:
+          Math.round(
+            myMonth.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
+          ) / 100,
+        monthCollected:
+          Math.round(myPayments.reduce((a, p) => a + p.amount, 0) * 100) / 100,
+        monthEmiCollected:
+          Math.round(
+            shopEmis
+              .reduce((a, e) => a.concat(e.payments || []), [])
+              .filter((p) => p.sellerId === u.id && p.date >= monthStart)
+              .reduce((a, p) => a + p.amount, 0) * 100
+          ) / 100
+      };
+    })
+    .sort((a, b) => b.monthTotal - a.monthTotal);
+
   send(res, 200, {
     today: sum(today),
     month: sum(month),
@@ -1130,6 +1283,7 @@ route('GET', '/api/reports', async (req, res) => {
     emiOutstanding,
     emiActiveCount,
     lastBackup,
+    sellerStats,
     bestSellers,
     recentPayments
   });
