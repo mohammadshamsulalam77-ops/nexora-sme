@@ -276,6 +276,9 @@ th {
 }
 td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 tr:hover td { background: #fafcff; }
+td.ta-r, th.ta-r { text-align: right; }
+td.ta-c, th.ta-c { text-align: center; }
+td.nowrap, th.nowrap { white-space: nowrap; }
 .badge {
   display: inline-block;
   padding: 3px 10px;
@@ -596,6 +599,8 @@ tr:hover td { background: #fafcff; }
 
   table { font-size: 13.5px; }
   th, td { padding: 9px 10px; }
+  td.ta-r { white-space: nowrap; }
+  td.nowrap { font-size: 12.5px; }
 
   /* মোডাল নিচ থেকে উঠে আসে, প্রায় পুরো স্ক্রিন */
   .modal { padding: 10px; padding-top: 40px; align-items: flex-end; }
