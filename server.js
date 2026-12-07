@@ -520,6 +520,7 @@ route('POST', '/api/products', async (req, res) => {
   let packSize = Math.floor(Number(body.packSize) || 1);
   if (packSize < 1) packSize = 1;
   const lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
+  const warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
   if (barcode && db.products.some((p) => p.shopId === user.shopId && p.barcode === barcode)) {
     return send(res, 400, { error: 'BARCODE_TAKEN' });
   }
@@ -534,6 +535,7 @@ route('POST', '/api/products', async (req, res) => {
     unit,
     packSize,
     lowStock,
+    warrantyMonths,
     createdAt: Date.now()
   };
   db.products.push(product);
@@ -562,6 +564,9 @@ route('POST', '/api/products/:id', async (req, res) => {
   }
   if (body.lowStock !== undefined) {
     product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
+  }
+  if (body.warrantyMonths !== undefined) {
+    product.warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
   }
   persist();
   send(res, 200, { ok: true, product });
@@ -658,6 +663,24 @@ route('GET', '/api/customers/:id/ledger', async (req, res) => {
   const pays = db.payments
     .filter((p) => p.customerId === customer.id)
     .map((p) => ({ type: 'payment', amount: p.amount, createdAt: p.createdAt }));
+  const devices = [];
+  for (const s of db.sales.filter(
+    (s) => s.shopId === user.shopId && s.customerId === customer.id && !s.returned
+  )) {
+    for (const it of s.items) {
+      if (it.imei || it.warrantyMonths > 0) {
+        devices.push({
+          saleId: s.id,
+          name: it.name,
+          qty: it.qty,
+          imei: it.imei || null,
+          warrantyMonths: it.warrantyMonths || 0,
+          warrantyEnd: it.warrantyEnd || null,
+          createdAt: s.createdAt
+        });
+      }
+    }
+  }
   const entries = dues.concat(pays).sort((a, b) => b.createdAt - a.createdAt);
   send(res, 200, {
     customer: {
@@ -667,7 +690,8 @@ route('GET', '/api/customers/:id/ledger', async (req, res) => {
       membership: customer.membership,
       due: customer.due
     },
-    entries
+    entries,
+    devices
   });
 });
 
@@ -691,7 +715,11 @@ route('POST', '/api/sales', async (req, res) => {
     if (emiMonths < 1 || emiMonths > 36) return send(res, 400, { error: 'BAD_MONTHS' });
   }
   let customer = null;
-  if (saleType === 'due' || saleType === 'emi') {
+  if (body.customerId) {
+    customer =
+      db.customers.find((c) => c.id === body.customerId && c.shopId === user.shopId) || null;
+  }
+  if ((saleType === 'due' || saleType === 'emi') && !customer) {
     const name = String(body.customerName || '').trim();
     if (!name) return send(res, 400, { error: 'NEED_DUE_CUSTOMER' });
     const phone = String(body.customerPhone || '').trim();
@@ -737,7 +765,9 @@ route('POST', '/api/sales', async (req, res) => {
       name: product.name,
       qty,
       price,
-      cost: product.buyPrice
+      cost: product.buyPrice,
+      imei: String(item.imei || '').trim() || null,
+      warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 0
     });
   }
   if (saleItems.length === 0) return send(res, 400, { error: 'BAD_QTY' });
@@ -768,6 +798,13 @@ route('POST', '/api/sales', async (req, res) => {
     sellerCode: user.sellerCode || null,
     createdAt: Date.now()
   };
+  for (const si of saleItems) {
+    if (si.warrantyMonths > 0) {
+      const we = new Date(sale.createdAt);
+      we.setMonth(we.getMonth() + si.warrantyMonths);
+      si.warrantyEnd = we.getTime();
+    }
+  }
   if (customer && saleType === 'due') {
     customer.due = Math.round((customer.due + total) * 100) / 100;
   }

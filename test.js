@@ -476,6 +476,43 @@ async function run() {
 
     token = shopToken;
 
+    // ওয়ারেন্টি/IMEI + POS কাস্টমার সার্চ
+    r = await api('POST', '/api/products', { name: 'ওয়ারেন্টি ফোন', buyPrice: 8000, sellPrice: 10000, stock: 5, warrantyMonths: 12 });
+    assert(r.status === 200 && r.data.product.warrantyMonths === 12, 'প্রোডাক্টে ওয়ারেন্টি মাস সংরক্ষণ হয়');
+    const wProdId = r.data.product.id;
+
+    r = await api('POST', '/api/customers', { name: 'ওয়ারেন্টি কাস্টমার', phone: '01700000078' });
+    assert(r.status === 200 && r.data.customer.membership, 'POS-এ ব্যবহারের আগে কাস্টমার তৈরি হয় (মেম্বারশিপ সহ)');
+    const wCust = r.data.customer;
+
+    r = await api('GET', '/api/customers?q=' + encodeURIComponent(wCust.membership.replace(/\s+/g, '')));
+    assert(r.status === 200 && r.data.customers.some((c) => c.id === wCust.id), 'মেম্বারশিপ নম্বর দিয়ে কাস্টমার খোঁজা যায়');
+
+    r = await api('GET', '/api/customers?q=01700000078');
+    assert(r.status === 200 && r.data.customers.some((c) => c.id === wCust.id), 'ফোন নম্বর দিয়ে কাস্টমার খোঁজা যায়');
+
+    r = await api('POST', '/api/sales', { items: [{ productId: wProdId, qty: 1, imei: '123456789012345' }], type: 'due', customerId: wCust.id });
+    assert(r.status === 200 && r.data.sale.customerId === wCust.id && r.data.sale.customerName === wCust.name,
+      'সেলে customerId দিলে সেই কাস্টমারের বিক্রি হয়');
+    const wItem = r.data.sale.items[0];
+    assert(wItem.imei === '123456789012345' && wItem.warrantyMonths === 12 && wItem.warrantyEnd > Date.now(),
+      'সেল আইটেমে IMEI ও ওয়ারেন্টি শেষ তারিখ জমা হয়');
+
+    r = await api('GET', '/api/customers');
+    const samePhone = r.data.customers.filter((c) => c.phone === '01700000078');
+    assert(samePhone.length === 1, 'customerId দিলে ডুপ্লিকেট কাস্টমার তৈরি হয় না');
+
+    r = await api('GET', '/api/customers/' + wCust.id + '/ledger');
+    assert(r.status === 200 && r.data.customer.membership === wCust.membership, 'লেজারে মেম্বরশিপ আছে');
+    const wDev = (r.data.devices || []).find((d) => d.imei === '123456789012345');
+    assert(!!wDev && wDev.warrantyMonths === 12 && wDev.warrantyEnd > Date.now(), 'লেজারে ডিভাইস/ওয়ারেন্টি হিস্ট্রি আসে');
+
+    r = await api('POST', '/api/sales', { items: [{ productId: wProdId, qty: 1 }] });
+    assert(r.status === 200 && r.data.sale.items[0].warrantyMonths === 12 && !r.data.sale.items[0].imei,
+      'সাধারণ বিক্রিতেও ওয়ারেন্টি থাকে, IMEI ছাড়া থাকে');
+
+    token = shopToken;
+
     // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
     const csvRes = await fetch(BASE + '/api/export/sales.csv', { headers: { Authorization: 'Bearer ' + token } });
     const csvBytes = Buffer.from(await csvRes.arrayBuffer());
@@ -504,6 +541,11 @@ async function run() {
     assert(appTxt.includes('renderEmi') && appTxt.includes('type-emi') && appTxt.includes('mem-link'),
       'কিস্তি পেজ ও মেম্বারশিপ কোডে আছে (app)');
     assert(appTxt.includes('renderSellers') && appTxt.includes('sellerStats'), 'সেলার পেজ ও রিপোর্ট কোডে আছে (app)');
+    assert(appTxt.includes('custSearchLabel') && appTxt.includes('cartImei') && appTxt.includes('deviceHistoryTitle'),
+      'POS কাস্টমার সার্চ ও ওয়ারেন্টি কোডে আছে (app)');
+    assert(i18nTxt.includes('warrantyUntil') && i18nTxt.includes('deviceHistoryTitle'), 'ওয়ারেন্টি ভাষা কী আছে');
+    const rcptW = await (await fetch(BASE + '/js/receipt.js')).text();
+    assert(rcptW.includes('rcptImei') && rcptW.includes('warrantyBadge'), 'রিসিটে IMEI/ওয়ারেন্টি কোডে আছে');
     assert(i18nFull.includes('navSellers') && i18nFull.includes('SELLER_LIMIT'), 'সেলার ভাষা কী আছে');
     assert(i18nFull.includes('navEmi') && i18nFull.includes('customerAddedMemToast'), 'কিস্তি/মেম্বারশিপ ভাষা কী আছে');
     const receiptTxt = await (await fetch(BASE + '/js/receipt.js')).text();
