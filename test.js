@@ -340,6 +340,80 @@ async function run() {
     rc = r.data.customers.find((c) => c.phone === '01700000077');
     assert(rc.due === 0, 'ফেরতের পর কাস্টমারের বাকি ০');
 
+    // মেম্বারশিপ নং (৯ সংখ্যা, ৩-৩-৩ ফরম্যাট, ইউনিক, দিয়ে খোঁজা যায়)
+    r = await api('POST', '/api/customers', { name: 'মেম্বার টেস্ট', phone: '01700000088' });
+    const memCustomer = r.data.customer;
+    assert(r.status === 200 && /^\d{3} \d{3} \d{3}$/.test(memCustomer.membership || ''),
+      'নতুন কাস্টমারে মেম্বারশিপ নং নিজে থেকেই তৈরি হয় (৩-৩-৩ ফরম্যাট)');
+
+    r = await api('POST', '/api/customers', { name: 'মেম্বার টেস্ট ২', phone: '01700000089' });
+    const mem2 = r.data.customer.membership;
+    assert(mem2 !== memCustomer.membership, 'প্রত্যেক কাস্টমারের মেম্বারশিপ নং আলাদা');
+
+    const memDigits = memCustomer.membership.replace(/\s+/g, '');
+    r = await api('GET', '/api/customers?q=' + memDigits);
+    assert(r.status === 200 && r.data.customers.some((c) => c.id === memCustomer.id),
+      'মেম্বারশিপ নং দিয়ে কাস্টমার খোঁজা যায়');
+
+    r = await api('GET', '/api/customers/' + memCustomer.id + '/ledger');
+    assert(r.status === 200 && r.data.customer.membership === memCustomer.membership,
+      'মেম্বারশিপ নং দিয়ে কাস্টমারের সব ডিটেইলস আসে (লেজার)');
+
+    // EMI / কিস্তি
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 20 }], type: 'emi', customerName: 'কিস্তি কাস্টমার', customerPhone: '01700000090', down: 100, months: 3 });
+    assert(r.status === 200 && r.data.sale.type === 'emi', 'কিস্তির বিক্রি হয়');
+    const emiSale = r.data.sale;
+    const emiPlan = r.data.emi;
+    assert(emiPlan && emiPlan.total === 400 && emiPlan.down === 100 && emiPlan.months === 3,
+      'কিস্তির প্ল্যান তৈরি হয় (মোট ৪০০, বাধা ১০০, ৩ মাস)');
+    assert(emiPlan.perInstall === 100 && emiPlan.remaining === 300, 'প্রতি কিস্তি ১০০, বাকি ৩০০');
+    const emiCustomerId = emiSale.customerId;
+
+    r = await api('GET', '/api/customers');
+    rc = r.data.customers.find((c) => c.id === emiCustomerId);
+    assert(rc && rc.due === 0, 'কিস্তির বিক্রি কাস্টমারের বাকিতে যোগ হয় না');
+
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 1 }], type: 'emi', customerName: 'কিস্তি কাস্টমার', months: 0 });
+    assert(r.status === 400 && r.data.error === 'BAD_MONTHS', 'কিস্তির সংখ্যা ১–৩৬ এর বাইরে হলে ভুল ধরা পড়ে');
+
+    r = await api('GET', '/api/emis');
+    assert(r.status === 200 && r.data.emis.some((e) => e.id === emiPlan.id), 'কিস্তির তালিকায় প্ল্যান আসে');
+
+    r = await api('POST', '/api/emis/' + emiPlan.id + '/pay', { amount: 100, method: 'bkash' });
+    assert(r.status === 200 && r.data.emi.remaining === 200 && r.data.emi.paidAmount === 200,
+      'কিস্তি পরিশোধ হলে বাকি কমে (১০০ জমা → বাকি ২০০)');
+    assert(r.data.emi.nextDue && r.data.emi.paidCount === 1, 'পরের কিস্তির তারিখ এগিয়ে যায়');
+
+    r = await api('GET', '/api/reports');
+    assert(r.data.todayEmi === 200, 'রিপোর্টে আজকের কিস্তি আদায় ২০০ (বাধা+১ কিস্তি)');
+    assert(r.data.emiOutstanding === 200, 'রিপোর্টে কিস্তিতে বাকি ২০০');
+
+    r = await api('POST', '/api/emis/' + emiPlan.id + '/pay', { amount: 500 });
+    assert(r.status === 200 && r.data.emi.status === 'completed' && r.data.emi.remaining === 0,
+      'সব কিস্তি শেষ হলে প্ল্যান কমপ্লিট (অতিরিক্ত টাকা কাটা হয় না)');
+
+    r = await api('POST', '/api/emis/' + emiPlan.id + '/pay', { amount: 10 });
+    assert(r.status === 400 && r.data.error === 'EMI_DONE', 'শেষ হওয়া কিস্তিতে আবার আদায় হয় না');
+
+    r = await api('GET', '/api/reports');
+    assert(r.data.emiOutstanding === 0, 'সব কিস্তি শেষ হলে বাকি ০');
+
+    // কিস্তির বিক্রি ফেরত হলে প্ল্যান বাতিল
+    r = await api('POST', '/api/sales', { items: [{ productId: chipsId, qty: 5 }], type: 'emi', customerName: 'কিস্তি ফেরত', months: 2, down: 0 });
+    const emiRetSaleId = r.data.sale.id;
+    const emiRetPlanId = r.data.emi.id;
+    r = await api('POST', '/api/sales/' + emiRetSaleId + '/return');
+    assert(r.status === 200, 'কিস্তির বিক্রিও ফেরত হয়');
+    r = await api('GET', '/api/emis/' + emiRetPlanId);
+    assert(r.data.emi.status === 'cancelled', 'ফেরতের পর কিস্তির প্ল্যান বাতিল');
+
+    // অটো ব্যাকআপ
+    r = await api('GET', '/api/backups');
+    assert(r.status === 200 && Array.isArray(r.data.backups), 'অটো ব্যাকআপ তালিকা আসে');
+    r = await api('GET', '/api/reports');
+    assert(r.data.lastBackup !== null && typeof r.data.lastBackup.time === 'number',
+      'রিপোর্টে শেষ অটো ব্যাকআপের সময় আসে');
+
     // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
     const csvRes = await fetch(BASE + '/api/export/sales.csv', { headers: { Authorization: 'Bearer ' + token } });
     const csvBytes = Buffer.from(await csvRes.arrayBuffer());
@@ -365,6 +439,11 @@ async function run() {
     assert(appTxt.includes('pay-method') && appTxt.includes('returnSale') && appTxt.includes('downloadCsv'), 'পেমেন্ট মেথড / ফেরত / CSV কোডে আছে');
     const i18nFull = i18nTxt;
     assert(i18nFull.includes('methodBkash') && i18nFull.includes('ALREADY_RETURNED'), 'পেমেন্ট/ফেরত ভাষা কী আছে');
+    assert(appTxt.includes('renderEmi') && appTxt.includes('type-emi') && appTxt.includes('mem-link'),
+      'কিস্তি পেজ ও মেম্বারশিপ কোডে আছে (app)');
+    assert(i18nFull.includes('navEmi') && i18nFull.includes('customerAddedMemToast'), 'কিস্তি/মেম্বারশিপ ভাষা কী আছে');
+    const receiptTxt = await (await fetch(BASE + '/js/receipt.js')).text();
+    assert(receiptTxt.includes("t('rcptMembership')"), 'রিসিটে মেম্বারশিপ নং কোডে আছে');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const OWNER_USERNAME = process.env.OWNER_USERNAME || 'owner';
@@ -45,6 +46,7 @@ function seed() {
     sales: [],
     payments: [],
     expenses: [],
+    emis: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -64,6 +66,10 @@ function load() {
     seed();
   }
   if (!db.expenses) db.expenses = [];
+  if (!db.emis) db.emis = [];
+  for (const c of db.customers) {
+    if (!c.membership) c.membership = genMembership();
+  }
 }
 
 function persist() {
@@ -78,6 +84,7 @@ function persistNow() {
   const tmp = DB_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
+  autoBackup();
 }
 
 /* ---------------- সহায়ক ফাংশন ---------------- */
@@ -157,6 +164,51 @@ function todayStart() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d.getTime();
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function genMembership() {
+  for (;;) {
+    const digits = String(crypto.randomInt(0, 1000000000)).padStart(9, '0');
+    const mem = digits.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+    if (!db.customers.some((c) => c.membership === mem)) return mem;
+  }
+}
+
+function autoBackup() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const day = new Date().toISOString().slice(0, 10);
+    const file = path.join(BACKUP_DIR, 'backup-' + day + '.json');
+    if (!fs.existsSync(file)) {
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+        .sort();
+      while (files.length >= 7) fs.unlinkSync(path.join(BACKUP_DIR, files.shift()));
+      fs.copyFileSync(DB_FILE, file);
+    }
+  } catch (err) {
+    console.error('অটো ব্যাকআপ ব্যর্থ:', err.message);
+  }
+}
+
+function lastBackupInfo() {
+  try {
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+      .sort();
+    const last = files[files.length - 1];
+    if (!last) return null;
+    const st = fs.statSync(path.join(BACKUP_DIR, last));
+    return { name: last, size: st.size, time: st.mtimeMs };
+  } catch (err) {
+    return null;
+  }
 }
 
 /* ---------------- API হ্যান্ডলার ---------------- */
@@ -430,8 +482,12 @@ route('GET', '/api/customers', async (req, res) => {
   const search = (url.searchParams.get('q') || '').trim().toLowerCase();
   let items = db.customers.filter((c) => c.shopId === user.shopId);
   if (search) {
+    const memSearch = search.replace(/\s+/g, '');
     items = items.filter(
-      (c) => c.name.toLowerCase().includes(search) || (c.phone || '').includes(search)
+      (c) =>
+        c.name.toLowerCase().includes(search) ||
+        (c.phone || '').includes(search) ||
+        (c.membership || '').replace(/\s+/g, '').includes(memSearch)
     );
   }
   items = items.slice().sort((a, b) => b.createdAt - a.createdAt);
@@ -450,6 +506,7 @@ route('POST', '/api/customers', async (req, res) => {
     name,
     phone: String(body.phone || '').trim(),
     address: String(body.address || '').trim(),
+    membership: genMembership(),
     due: 0,
     createdAt: Date.now()
   };
@@ -496,7 +553,13 @@ route('GET', '/api/customers/:id/ledger', async (req, res) => {
     .map((p) => ({ type: 'payment', amount: p.amount, createdAt: p.createdAt }));
   const entries = dues.concat(pays).sort((a, b) => b.createdAt - a.createdAt);
   send(res, 200, {
-    customer: { id: customer.id, name: customer.name, phone: customer.phone, due: customer.due },
+    customer: {
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      membership: customer.membership,
+      due: customer.due
+    },
     entries
   });
 });
@@ -509,12 +572,19 @@ route('POST', '/api/sales', async (req, res) => {
   const body = await readBody(req);
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length === 0) return send(res, 400, { error: 'NO_ITEMS' });
-  const saleType = body.type === 'due' ? 'due' : 'cash';
+  const saleType = body.type === 'due' ? 'due' : body.type === 'emi' ? 'emi' : 'cash';
   const paymentMethod = ['bkash', 'nagad', 'bank'].includes(body.paymentMethod)
     ? body.paymentMethod
     : 'cash';
+  let emiDown = 0;
+  let emiMonths = 0;
+  if (saleType === 'emi') {
+    emiDown = Math.max(0, round2(Number(body.down) || 0));
+    emiMonths = Math.floor(Number(body.months) || 0);
+    if (emiMonths < 1 || emiMonths > 36) return send(res, 400, { error: 'BAD_MONTHS' });
+  }
   let customer = null;
-  if (saleType === 'due') {
+  if (saleType === 'due' || saleType === 'emi') {
     const name = String(body.customerName || '').trim();
     if (!name) return send(res, 400, { error: 'NEED_DUE_CUSTOMER' });
     const phone = String(body.customerPhone || '').trim();
@@ -528,6 +598,7 @@ route('POST', '/api/sales', async (req, res) => {
         name,
         phone,
         address: '',
+        membership: genMembership(),
         due: 0,
         createdAt: Date.now()
       };
@@ -570,6 +641,9 @@ route('POST', '/api/sales', async (req, res) => {
   }
 
   total = Math.round(total * 100) / 100;
+  if (saleType === 'emi' && emiDown > total) {
+    return send(res, 400, { error: 'BAD_DOWN' });
+  }
   const sale = {
     id: crypto.randomUUID(),
     shopId: user.shopId,
@@ -581,14 +655,43 @@ route('POST', '/api/sales', async (req, res) => {
     paymentMethod,
     customerId: customer ? customer.id : null,
     customerName: customer ? customer.name : null,
+    membership: customer ? customer.membership : null,
     createdAt: Date.now()
   };
-  if (customer) {
+  if (customer && saleType === 'due') {
     customer.due = Math.round((customer.due + total) * 100) / 100;
   }
   db.sales.push(sale);
+  if (saleType === 'emi') {
+    const remaining = round2(total - emiDown);
+    const perInstall = Math.round((remaining / emiMonths) * 100) / 100;
+    const firstDue = new Date(sale.createdAt);
+    firstDue.setMonth(firstDue.getMonth() + 1);
+    const emi = {
+      id: crypto.randomUUID(),
+      shopId: user.shopId,
+      saleId: sale.id,
+      customerId: customer ? customer.id : null,
+      customerName: customer ? customer.name : null,
+      membership: customer ? customer.membership : null,
+      total,
+      down: emiDown,
+      months: emiMonths,
+      perInstall,
+      paidAmount: emiDown,
+      paidCount: 0,
+      remaining,
+      status: remaining <= 0 ? 'completed' : 'active',
+      nextDue: remaining <= 0 ? null : firstDue.getTime(),
+      method: paymentMethod,
+      payments: emiDown > 0 ? [{ date: sale.createdAt, amount: emiDown, method: paymentMethod }] : [],
+      createdAt: sale.createdAt
+    };
+    sale.emiId = emi.id;
+    db.emis.push(emi);
+  }
   persist();
-  send(res, 200, { ok: true, sale });
+  send(res, 200, { ok: true, sale, emi: saleType === 'emi' ? db.emis[db.emis.length - 1] : null });
 });
 
 route('POST', '/api/sales/:id/return', async (req, res) => {
@@ -609,6 +712,14 @@ route('POST', '/api/sales/:id/return', async (req, res) => {
     const customer = db.customers.find((c) => c.id === sale.customerId);
     if (customer) {
       customer.due = Math.round((customer.due - sale.total) * 100) / 100;
+    }
+  }
+  if (sale.emiId) {
+    const plan = db.emis.find((e) => e.id === sale.emiId);
+    if (plan) {
+      plan.status = 'cancelled';
+      plan.remaining = 0;
+      plan.nextDue = null;
     }
   }
   persist();
@@ -823,6 +934,82 @@ route('POST', '/api/scan/:token/close', async (req, res) => {
   send(res, 200, { ok: true });
 });
 
+/* ---- কিস্তি (EMI) ---- */
+
+route('GET', '/api/emis', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emis = db.emis
+    .filter((e) => e.shopId === user.shopId)
+    .sort((a, b) => {
+      const ar = a.status === 'active' ? 0 : 1;
+      const br = b.status === 'active' ? 0 : 1;
+      if (ar !== br) return ar - br;
+      if (ar === 0) return (a.nextDue || 0) - (b.nextDue || 0);
+      return b.createdAt - a.createdAt;
+    });
+  send(res, 200, { emis });
+});
+
+route('GET', '/api/emis/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emi = db.emis.find((e) => e.id === req.params.id && e.shopId === user.shopId);
+  if (!emi) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { emi });
+});
+
+route('POST', '/api/emis/:id/pay', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emi = db.emis.find((e) => e.id === req.params.id && e.shopId === user.shopId);
+  if (!emi) return send(res, 404, { error: 'NOT_FOUND' });
+  if (emi.status !== 'active') return send(res, 400, { error: 'EMI_DONE' });
+  const body = await readBody(req);
+  let amount = round2(Number(body.amount) || 0);
+  if (amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  amount = Math.min(amount, emi.remaining);
+  const method = ['bkash', 'nagad', 'bank'].includes(body.method) ? body.method : 'cash';
+  emi.paidAmount = round2(emi.paidAmount + amount);
+  emi.remaining = round2(emi.total - emi.paidAmount);
+  emi.paidCount =
+    emi.perInstall > 0
+      ? Math.min(emi.months, Math.floor((emi.paidAmount - emi.down) / emi.perInstall + 1e-9))
+      : emi.months;
+  emi.payments.push({ date: Date.now(), amount, method });
+  if (emi.remaining <= 0) {
+    emi.status = 'completed';
+    emi.nextDue = null;
+  } else {
+    const nd = new Date(emi.createdAt);
+    nd.setMonth(nd.getMonth() + emi.paidCount + 1);
+    emi.nextDue = nd.getTime();
+  }
+  persist();
+  send(res, 200, { ok: true, emi });
+});
+
+/* ---- অটো ব্যাকআপ তালিকা ---- */
+
+route('GET', '/api/backups', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  try {
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+      .sort()
+      .reverse();
+    const backups = files.map((f) => {
+      const st = fs.statSync(path.join(BACKUP_DIR, f));
+      return { name: f, size: st.size, time: st.mtimeMs };
+    });
+    send(res, 200, { backups, lastBackup: backups[0] || null });
+  } catch (err) {
+    send(res, 200, { backups: [], lastBackup: null });
+  }
+});
+
 /* ---- রিপোর্ট ---- */
 
 route('GET', '/api/reports', async (req, res) => {
@@ -857,6 +1044,10 @@ route('GET', '/api/reports', async (req, res) => {
       Math.round(
         list.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
       ) / 100,
+    emi:
+      Math.round(
+        list.filter((s) => s.type === 'emi').reduce((a, s) => a + s.total, 0) * 100
+      ) / 100,
     profit: Math.round(list.reduce((a, s) => a + s.profit, 0) * 100) / 100,
     count: list.length
   });
@@ -887,6 +1078,20 @@ route('GET', '/api/reports', async (req, res) => {
     shopExpenses.filter((e) => e.createdAt >= monthStart).reduce((a, e) => a + e.amount, 0) * 100
   ) / 100;
   const monthNet = Math.round((month.reduce((a, s) => a + s.profit, 0) - monthExpense) * 100) / 100;
+
+  const shopEmis = db.emis.filter((e) => e.shopId === user.shopId);
+  const emiPayments = shopEmis.reduce((a, e) => a.concat(e.payments || []), []);
+  const todayEmi = Math.round(
+    emiPayments.filter((p) => p.date >= start).reduce((a, p) => a + p.amount, 0) * 100
+  ) / 100;
+  const monthEmi = Math.round(
+    emiPayments.filter((p) => p.date >= monthStart).reduce((a, p) => a + p.amount, 0) * 100
+  ) / 100;
+  const emiOutstanding = Math.round(
+    shopEmis.filter((e) => e.status === 'active').reduce((a, e) => a + Math.max(0, e.remaining), 0) * 100
+  ) / 100;
+  const emiActiveCount = shopEmis.filter((e) => e.status === 'active').length;
+  const lastBackup = lastBackupInfo();
 
   const topProducts = {};
   for (const s of activeSales) {
@@ -920,6 +1125,11 @@ route('GET', '/api/reports', async (req, res) => {
     todayExpense,
     monthExpense,
     monthNet,
+    todayEmi,
+    monthEmi,
+    emiOutstanding,
+    emiActiveCount,
+    lastBackup,
     bestSellers,
     recentPayments
   });
@@ -992,6 +1202,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 load();
+autoBackup();
 server.listen(PORT, () => {
   console.log('');
   console.log('  নেক্সোরা এসএমই চালু হয়েছে');

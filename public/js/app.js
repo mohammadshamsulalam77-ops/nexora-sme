@@ -154,6 +154,7 @@ function buildNav() {
         ['products', 'navProducts'],
         ['customers', 'navCustomers'],
         ['expenses', 'navExpenses'],
+        ['emi', 'navEmi'],
         ['sales', 'navSales']
       ];
   for (const [id, key] of tabs) {
@@ -187,6 +188,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'products') renderProducts();
   else if (currentTab === 'customers') renderCustomers();
   else if (currentTab === 'expenses') renderExpenses();
+  else if (currentTab === 'emi') renderEmi();
   else if (currentTab === 'sales') renderSales();
 }
 
@@ -397,6 +399,16 @@ async function renderDashboard() {
           <div class="stat-label">${esc(t('dashNetProfit'))}</div>
           <div class="stat-value ${r.monthNet >= 0 ? 'good' : 'bad'}">${taka(r.monthNet)}</div>
         </div>
+        <div class="stat-card sc-purple">
+          <div class="stat-icon">💳</div>
+          <div class="stat-label">${esc(t('todayEmiCollect'))}</div>
+          <div class="stat-value">${taka(r.todayEmi)}</div>
+        </div>
+        <div class="stat-card sc-pink">
+          <div class="stat-icon">📋</div>
+          <div class="stat-label">${esc(t('emiOutstandingLabel'))}</div>
+          <div class="stat-value bad">${taka(r.emiOutstanding)}</div>
+        </div>
       </div>
 
       <div class="quick-actions">
@@ -404,6 +416,16 @@ async function renderDashboard() {
         <button class="qa-tile qa-c-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
         <button class="qa-tile qa-c-blue" onclick="navigate('customers')"><span class="qa-icon">👤</span>${esc(t('qaNewCustomer'))}</button>
         <button class="qa-tile qa-c-purple" onclick="navigate('sales')"><span class="qa-icon">📊</span>${esc(t('qaReports'))}</button>
+      </div>
+
+      <div class="card">
+        <div class="section-row">
+          <h3>${esc(t('autoBackupTitle'))}</h3>
+          <button class="btn btn-ghost btn-sm" onclick="backupData()">${esc(t('backupBtn'))}</button>
+        </div>
+        <p style="margin:0 0 4px;color:var(--muted)">${esc(t('lastBackupLabel'))}
+          <strong style="color:var(--green)">${r.lastBackup ? esc(dt(r.lastBackup.time)) : esc(t('noBackupYet'))}</strong></p>
+        <p style="margin:0;color:var(--muted);font-size:13px">${esc(t('autoBackupInfo'))}</p>
       </div>
 
       <div class="card">
@@ -470,6 +492,7 @@ async function renderPOS(keepCart = false) {
         <div class="sale-type">
           <button type="button" id="type-cash" class="active-cash">${esc(t('cashSale'))}</button>
           <button type="button" id="type-due">${esc(t('dueSale'))}</button>
+          <button type="button" id="type-emi">${esc(t('saleTypeEmi'))}</button>
         </div>
         <div id="method-fields" style="margin-top:10px">
           <label>${esc(t('payMethodLabel'))}</label>
@@ -488,6 +511,16 @@ async function renderPOS(keepCart = false) {
           </datalist>
           <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
           <input id="due-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
+        </div>
+        <div id="emi-fields" class="hidden">
+          <label>${esc(t('customerNameLabel'))} *</label>
+          <input id="emi-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
+          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
+          <input id="emi-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
+          <label style="margin-top:10px">${esc(t('emiDownLabel'))}</label>
+          <input id="emi-down" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('emiDownPh'))}" />
+          <label style="margin-top:10px">${esc(t('emiMonthsLabel'))} *</label>
+          <input id="emi-months" type="number" min="1" max="36" step="1" dir="ltr" placeholder="${esc(t('emiMonthsPh'))}" />
         </div>
         <div class="form-actions">
           <button class="btn btn-primary btn-block" id="submit-sale">${esc(t('finishSale'))}</button>
@@ -511,6 +544,7 @@ async function renderPOS(keepCart = false) {
   $('#pos-search').addEventListener('input', () => renderSearchResults());
   $('#type-cash').addEventListener('click', () => setSaleType('cash'));
   $('#type-due').addEventListener('click', () => setSaleType('due'));
+  $('#type-emi').addEventListener('click', () => setSaleType('emi'));
   $('#submit-sale').addEventListener('click', submitSale);
   renderSearchResults();
   $('#pos-barcode').focus();
@@ -520,9 +554,11 @@ function setSaleType(type) {
   saleType = type;
   $('#type-cash').className = type === 'cash' ? 'active-cash' : '';
   $('#type-due').className = type === 'due' ? 'active-due' : '';
+  $('#type-emi').className = type === 'emi' ? 'active-emi' : '';
   $('#due-fields').classList.toggle('hidden', type !== 'due');
+  $('#emi-fields').classList.toggle('hidden', type !== 'emi');
   const mf = $('#method-fields');
-  if (mf) mf.classList.toggle('hidden', type !== 'cash');
+  if (mf) mf.classList.toggle('hidden', type !== 'cash' && type !== 'emi');
 }
 
 async function scanToCart(code) {
@@ -642,24 +678,45 @@ async function submitSale() {
   const body = {
     items: cart.map((c) => ({ productId: c.productId, qty: c.baseQty })),
     type: saleType,
-    customerName: saleType === 'due' ? $('#due-name').value.trim() : '',
-    customerPhone: saleType === 'due' ? $('#due-phone').value.trim() : ''
+    customerName:
+      saleType === 'due'
+        ? $('#due-name').value.trim()
+        : saleType === 'emi'
+          ? $('#emi-name').value.trim()
+          : '',
+    customerPhone:
+      saleType === 'due'
+        ? $('#due-phone').value.trim()
+        : saleType === 'emi'
+          ? $('#emi-phone').value.trim()
+          : ''
   };
-  if (saleType === 'cash') {
+  if (saleType === 'cash' || saleType === 'emi') {
     const mEl = $('#pay-method');
     body.paymentMethod = mEl && ['bkash', 'nagad', 'bank'].includes(mEl.value) ? mEl.value : 'cash';
   }
-  if (saleType === 'due' && !body.customerName) {
+  if ((saleType === 'due' || saleType === 'emi') && !body.customerName) {
     return toast(t('err.NEED_DUE_CUSTOMER'), true);
   }
+  if (saleType === 'emi') {
+    body.down = Number($('#emi-down').value) || 0;
+    body.months = Math.floor(Number($('#emi-months').value) || 0);
+    if (body.months < 1 || body.months > 36) return toast(t('err.BAD_MONTHS'), true);
+  }
   try {
-    const { sale } = await api('/api/sales', { method: 'POST', body });
+    const { sale, emi } = await api('/api/sales', { method: 'POST', body });
     cart = [];
     toast(
-      t(sale.type === 'due' ? 'saleDoneDue' : 'saleDoneCash', {
-        total: taka(sale.total),
-        name: sale.customerName || ''
-      })
+      sale.type === 'emi'
+        ? t('saleDoneEmi', {
+            total: taka(sale.total),
+            per: taka(emi ? emi.perInstall : 0),
+            due: taka(emi ? emi.remaining : 0)
+          })
+        : t(sale.type === 'due' ? 'saleDoneDue' : 'saleDoneCash', {
+            total: taka(sale.total),
+            name: sale.customerName || ''
+          })
     );
     renderPOS();
     if (window.printReceipt) window.printReceipt(sale);
@@ -839,11 +896,11 @@ async function renderCustomers() {
     $('#customer-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/customers', {
+        const { customer } = await api('/api/customers', {
           method: 'POST',
           body: Object.fromEntries(new FormData(e.target).entries())
         });
-        toast(t('customerAddedToast'));
+        toast(t('customerAddedMemToast', { mem: customer.membership || '' }));
         renderCustomers();
       } catch (err) {
         toast(terr(err), true);
@@ -858,17 +915,25 @@ async function renderCustomers() {
 
 function renderCustomerTable() {
   const q = ($('#customer-filter').value || '').trim().toLowerCase();
+  const memQ = q.replace(/\s+/g, '');
   const list = customers.filter(
-    (c) => !q || c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    (c) =>
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      (c.phone || '').includes(q) ||
+      (c.membership || '').replace(/\s+/g, '').includes(memQ)
   );
   $('#customer-table').innerHTML = list.length === 0
     ? '<p style="color:var(--muted)">' + esc(t('noCustomers')) + '</p>'
     : `<div class="table-wrap"><table>
-        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('numberLabel'))}</th><th>${esc(t('shopAddress'))}</th><th class="ta-r">${esc(t('dueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('memNoLabel'))}</th><th>${esc(t('numberLabel'))}</th><th>${esc(t('shopAddress'))}</th><th class="ta-r">${esc(t('dueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
         <tbody>
           ${list.map((c) => `
             <tr>
               <td><strong>${esc(c.name)}</strong></td>
+              <td dir="ltr">${c.membership
+                ? `<a href="#" class="mem-link" onclick="customerLedger('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}');return false">${esc(c.membership)}</a>`
+                : '—'}</td>
               <td dir="ltr">${esc(c.phone || '—')}</td>
               <td>${esc(c.address || '—')}</td>
               <td>${c.due > 0
@@ -997,6 +1062,160 @@ window.deleteExpense = async (id) => {
   }
 };
 
+/* ---------------- দোকান: কিস্তি (EMI) ---------------- */
+
+async function renderEmi() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>📋 ' + esc(t('navEmi').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { emis } = await api('/api/emis');
+    const active = emis.filter((e) => e.status === 'active');
+    const outstanding = active.reduce((a, e) => a + Math.max(0, e.remaining), 0);
+    const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const monthCollect = emis.reduce(
+      (a, e) => a + (e.payments || []).filter((p) => p.date >= monthStart).reduce((x, p) => x + p.amount, 0),
+      0
+    );
+    main.innerHTML = `
+      <div class="stats-grid">
+        <div class="stat-card sc-purple">
+          <div class="stat-icon">📋</div>
+          <div class="stat-label">${esc(t('emiActiveCount'))}</div>
+          <div class="stat-value">${fmt(active.length)}</div>
+        </div>
+        <div class="stat-card sc-pink">
+          <div class="stat-icon">🏷️</div>
+          <div class="stat-label">${esc(t('emiOutstandingLabel'))}</div>
+          <div class="stat-value bad">${taka(outstanding)}</div>
+        </div>
+        <div class="stat-card sc-green">
+          <div class="stat-icon">💰</div>
+          <div class="stat-label">${esc(t('emiMonthCollect'))}</div>
+          <div class="stat-value">${taka(monthCollect)}</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>${esc(t('emiTitle'))}</h2>
+        <p style="color:var(--muted);font-size:13.5px">${esc(t('membershipHint'))}</p>
+        ${emis.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noEmis')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('thCustomer'))}</th><th>${esc(t('memNoLabel'))}</th>
+                <th class="ta-r">${esc(t('thTotal'))}</th><th class="ta-r">${esc(t('thPerInstall'))}</th>
+                <th class="ta-r">${esc(t('thPaid'))}</th><th class="ta-r">${esc(t('thRemaining'))}</th>
+                <th class="ta-r">${esc(t('thNextDue'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thActions'))}</th>
+              </tr></thead>
+              <tbody>
+                ${emis.map((e) => {
+                  const overdue = e.status === 'active' && e.nextDue && e.nextDue < Date.now();
+                  const badge = e.status === 'active'
+                    ? '<span class="badge badge-blue">' + esc(t('emiStatusActive')) + '</span>'
+                    : e.status === 'completed'
+                      ? '<span class="badge badge-green">' + esc(t('emiStatusDone')) + '</span>'
+                      : '<span class="badge badge-red">' + esc(t('emiStatusCancelled')) + '</span>';
+                  return `<tr>
+                    <td><strong>${esc(e.customerName || '—')}</strong></td>
+                    <td dir="ltr">${esc(e.membership || '—')}</td>
+                    <td class="ta-r">${taka(e.total)}</td>
+                    <td class="ta-r">${taka(e.perInstall)}</td>
+                    <td class="ta-r" style="color:var(--green)">${taka(e.paidAmount)}</td>
+                    <td class="ta-r" style="color:${e.remaining > 0 ? 'var(--red)' : 'var(--green)'}">${taka(e.remaining)}</td>
+                    <td class="ta-r nowrap">${e.nextDue
+                      ? dt(e.nextDue) + (overdue ? ' <span class="badge badge-red">' + esc(t('emiOverdue')) + '</span>' : '')
+                      : '—'}</td>
+                    <td>${badge}</td>
+                    <td>
+                      ${e.status === 'active' ? `<button class="btn btn-sm btn-green" onclick="emiPay('${e.id}')">${esc(t('emiPayBtn'))}</button>` : ''}
+                      <button class="btn btn-sm btn-ghost" onclick="emiDetails('${e.id}')">${esc(t('emiDetailsBtn'))}</button>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.emiPay = (id) => {
+  openModal(`<h3>${esc(t('loading'))}</h3>`);
+  api('/api/emis/' + id)
+    .then(({ emi }) => {
+      openModal(`
+        <h3>${esc(t('emiPayTitle', { name: emi.customerName || '' }))}</h3>
+        <p style="margin:8px 0 4px;color:var(--muted)">${esc(t('emiRemainingLabel'))} <strong>${taka(emi.remaining)}</strong>
+          · ${esc(t('thPerInstall'))} <strong>${taka(emi.perInstall)}</strong></p>
+        <form id="emi-pay-form">
+          <label>${esc(t('emiPayAmountLabel'))}</label>
+          <input name="amount" type="number" min="0.01" step="0.01" max="${emi.remaining}" value="${emi.perInstall}" required dir="ltr" />
+          <label>${esc(t('emiPayMethodLabel'))}</label>
+          <select name="method">
+            <option value="cash">${esc(t('methodCash'))}</option>
+            <option value="bkash">${esc(t('methodBkash'))}</option>
+            <option value="nagad">${esc(t('methodNagad'))}</option>
+            <option value="bank">${esc(t('methodBank'))}</option>
+          </select>
+          <div class="form-actions"><button class="btn btn-green" type="submit">${esc(t('takePaymentBtn'))}</button></div>
+        </form>`);
+      $('#emi-pay-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          const { emi: updated } = await api('/api/emis/' + id + '/pay', {
+            method: 'POST',
+            body: { amount: Number(fd.get('amount')) || 0, method: fd.get('method') }
+          });
+          closeModal();
+          toast(t('emiPayDoneToast', { amount: taka(Math.min(updated.paidAmount, updated.total)), due: taka(updated.remaining) }));
+          renderEmi();
+        } catch (err) {
+          toast(terr(err), true);
+        }
+      });
+    })
+    .catch((err) => {
+      openModal(`<h3>${esc(t('emiTitle'))}</h3><p class="error">${esc(terr(err))}</p>`);
+    });
+};
+
+window.emiDetails = async (id) => {
+  openModal(`<h3>${esc(t('loading'))}</h3>`);
+  try {
+    const { emi } = await api('/api/emis/' + id);
+    openModal(`
+      <h3>${esc(t('emiDetailsTitle', { name: emi.customerName || '' }))}</h3>
+      <p style="margin:6px 0 12px;color:var(--muted)">${esc(
+        t('emiPlanLine', {
+          total: taka(emi.total),
+          down: taka(emi.down),
+          months: fmt(emi.months),
+          per: taka(emi.perInstall)
+        })
+      )}</p>
+      <p style="margin:0 0 12px"><strong>${esc(t('memNoLabel'))}:</strong> <span dir="ltr">${esc(emi.membership || '—')}</span>
+        · <strong>${esc(t('thPaid'))}:</strong> ${taka(emi.paidAmount)}
+        · <strong>${esc(t('thRemaining'))}:</strong> ${taka(emi.remaining)}</p>
+      <h3 style="font-size:16px">${esc(t('emiHistoryTitle'))}</h3>
+      ${(emi.payments || []).length === 0
+        ? '<p style="color:var(--muted)">' + esc(t('noPayments')) + '</p>'
+        : `<div class="table-wrap"><table>
+            <thead><tr><th>${esc(t('thDate'))}</th><th class="ta-r">${esc(t('thAmount'))}</th><th>${esc(t('thType'))}</th></tr></thead>
+            <tbody>
+              ${emi.payments.slice().reverse().map((p) => `
+                <tr>
+                  <td class="nowrap">${dt(p.date)}</td>
+                  <td class="ta-r"><strong>${taka(p.amount)}</strong></td>
+                  <td>${esc(t('method' + String(p.method || 'cash').charAt(0).toUpperCase() + String(p.method || 'cash').slice(1)))}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table></div>`}`);
+  } catch (err) {
+    openModal(`<h3>${esc(t('emiTitle'))}</h3><p class="error">${esc(terr(err))}</p>`);
+  }
+};
+
 /* ---------------- দোকান: বিক্রির তালিকা ---------------- */
 
 async function renderSales() {
@@ -1024,7 +1243,9 @@ async function renderSales() {
                       ? '<span class="badge badge-red">' + esc(t('returnedBadge')) + '</span>'
                       : s.type === 'cash'
                         ? '<span class="badge ' + (s.paymentMethod && s.paymentMethod !== 'cash' ? 'badge-blue' : 'badge-green') + '">' + esc(s.paymentMethod && s.paymentMethod !== 'cash' ? t('method' + s.paymentMethod.charAt(0).toUpperCase() + s.paymentMethod.slice(1)) : t('cashBadge')) + '</span>'
-                        : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
+                        : s.type === 'emi'
+                          ? '<span class="badge badge-purple">' + esc(t('emiBadge', { name: s.customerName || '' })) + '</span>'
+                          : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
                     <td class="ta-r" style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
                     <td>
                       <button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button>
