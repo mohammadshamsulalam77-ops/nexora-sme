@@ -40,6 +40,49 @@ function esc(s) {
   }[c]));
 }
 
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      return document.execCommand('copy');
+    } finally {
+      ta.remove();
+    }
+  }
+}
+
+window.copyLoginLink = async () => {
+  if (await copyText(window.location.origin)) toast(t('copiedToast'));
+};
+
+window.shareShop = async (name, username, password) => {
+  const message = t('shareMessage', {
+    link: window.location.origin,
+    username,
+    password: password || t('shareExistingPassword')
+  });
+  openModal(`
+    <h3>${esc(t('shareTitle', { name }))}</h3>
+    <p style="margin:10px 0 8px;color:var(--muted);font-size:14px">${esc(t('shareHint'))}</p>
+    <pre class="share-text">${esc(message)}</pre>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="share-copy-btn">${esc(t('shareCopyAll'))}</button>
+    </div>
+    <p style="margin-top:10px;color:var(--muted);font-size:13px">${esc(t('shareDoneHint'))}</p>
+  `);
+  $('#share-copy-btn').addEventListener('click', async () => {
+    if (await copyText(message)) toast(t('copiedToast'));
+  });
+};
+
 /* ---------------- স্টেট ---------------- */
 
 let me = null;
@@ -142,6 +185,15 @@ async function renderShops() {
     const { shops } = await api('/api/shops');
     main.innerHTML = `
       <div class="card">
+        <h3>${esc(t('loginLinkCard'))}</h3>
+        <p style="margin-bottom:10px;color:var(--muted);font-size:14px">${esc(t('loginLinkText'))}</p>
+        <div class="link-box">
+          <code id="login-link">${esc(window.location.origin)}</code>
+          <button class="btn btn-blue btn-sm" onclick="copyLoginLink()">${esc(t('copyBtn'))}</button>
+        </div>
+        <p style="margin-top:10px;color:var(--muted);font-size:13.5px">${esc(t('loginLinkHint'))}</p>
+      </div>
+      <div class="card">
         <div class="section-row">
           <h2>${esc(t('shopsCount', { n: fmt(shops.length) }))}</h2>
           <button class="btn btn-primary" onclick="navigate('newshop')">${esc(t('newShopBtn'))}</button>
@@ -167,6 +219,7 @@ async function renderShops() {
                       <button class="btn btn-sm ${s.active ? 'btn-danger' : 'btn-green'}"
                         onclick="toggleShop('${s.id}')">${s.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
                       <button class="btn btn-sm btn-ghost" onclick="editCredentials('${s.id}')">${esc(t('btnCredentials'))}</button>
+                      <button class="btn btn-sm btn-ghost" onclick="shareShop('${esc(s.name).replace(/'/g, "\\'")}', '${s.usernames[0] || ''}', '')">${esc(t('btnShare'))}</button>
                       <button class="btn btn-sm btn-danger" onclick="deleteShop('${s.id}', '${esc(s.name).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>
                     </td>
                   </tr>`).join('')}
@@ -246,9 +299,11 @@ async function renderNewShop() {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      await api('/api/shops', { method: 'POST', body: Object.fromEntries(fd.entries()) });
+      const body = Object.fromEntries(fd.entries());
+      await api('/api/shops', { method: 'POST', body });
       toast(t('shopCreatedToast'));
       navigate('shops');
+      shareShop(body.name, body.username, body.password);
     } catch (err) {
       toast(terr(err), true);
     }

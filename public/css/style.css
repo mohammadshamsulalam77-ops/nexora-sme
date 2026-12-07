@@ -300,6 +300,40 @@ tr:hover td { background: #fafcff; }
 .sale-type button.active-cash { border-color: var(--green); color: var(--green); background: #f0fdf4; }
 .sale-type button.active-due { border-color: var(--orange); color: var(--orange-dark); background: #fff7ed; }
 
+/* ---------- লিংক বক্স ও শেয়ার ---------- */
+.link-box {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.link-box code {
+  flex: 1;
+  min-width: 200px;
+  background: var(--blue-50);
+  border: 1px solid var(--border);
+  padding: 10px 14px;
+  border-radius: 8px;
+  direction: ltr;
+  text-align: left;
+  font-size: 14.5px;
+  word-break: break-all;
+  color: var(--blue-700);
+}
+.share-text {
+  background: var(--blue-50);
+  border: 1px solid var(--border);
+  padding: 14px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  direction: ltr;
+  text-align: left;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text);
+  word-break: break-all;
+}
+
 /* ---------- ভাষা টগল ---------- */
 .lang-toggle {
   display: inline-flex;
