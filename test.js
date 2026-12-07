@@ -252,10 +252,54 @@ async function run() {
     r = await api('POST', '/api/login', { username: 'rahman', password: 'newpass9' }, false);
     assert(r.status === 200, 'নতুন পাসওয়ার্ডে লগইন হয়');
 
+    // খরচের হিসাব
+    r = await api('POST', '/api/expenses', { note: 'দোকান ভাড়া', amount: 500 });
+    assert(r.status === 200 && r.data.expense.amount === 500, 'খরচ যোগ হয় (৳৫০০)');
+
+    r = await api('POST', '/api/expenses', { note: 'বিদ্যুৎ বিল', amount: 120.5 });
+    assert(r.status === 200 && r.data.expense.amount === 120.5, 'দ্বিতীয় খরচ যোগ হয় (৳১২০.৫০)');
+
+    r = await api('POST', '/api/expenses', { amount: 0 });
+    assert(r.status === 400, 'শূন্য টাকার খরচ গ্রহণ করা হয় না');
+
+    r = await api('POST', '/api/expenses', { amount: -50 });
+    assert(r.status === 400, 'ঋণাত্মক খরচ গ্রহণ করা হয় না');
+
+    r = await api('GET', '/api/expenses');
+    const rent = r.data.expenses.find((e) => e.amount === 500);
+    assert(r.status === 200 && r.data.expenses.length === 2 && r.data.total === 620.5,
+      'খরচের তালিকা: ২টি খরচ, মোট ৳৬২০.৫০');
+
+    const delId = rent.id;
+    r = await api('POST', '/api/expenses/' + delId + '/delete');
+    assert(r.status === 200, 'খরচ মুছে ফেলা হয়');
+    r = await api('GET', '/api/expenses');
+    assert(r.data.expenses.length === 1 && r.data.total === 120.5, 'মোছার পর খরচ ১টি, মোট ৳১২০.৫০');
+
+    // লো-স্টক অ্যালার্ট: থ্রেশহোল্ডসহ প্রোডাক্ট
+    r = await api('POST', '/api/products', { name: 'সাবান', sellPrice: 40, buyPrice: 30, stock: 8, lowStock: 10 });
+    assert(r.status === 200 && r.data.product.lowStock === 10, 'প্রোডাক্টে লো-স্টক লেভেল ১০ সংরক্ষিত');
+    const soapId = r.data.product.id;
+
+    r = await api('POST', '/api/products/' + soapId, { lowStock: 12 });
+    assert(r.status === 200 && r.data.product.lowStock === 12, 'লো-স্টক লেভেল আপডেট হয় (১২)');
+
+    r = await api('GET', '/api/reports');
+    assert(r.status === 200 && r.data.todayExpense === 120.5, 'রিপোর্টে আজকের খরচ ৳১২০.৫০');
+    assert(r.data.monthExpense === 120.5, 'রিপোর্টে মাসিক খরচ ৳১২০.৫০');
+    assert(r.data.monthNet === r.data.month.profit - 120.5, 'নিট লাভ = মাসের লাভ − খরচ');
+    const soapLow = r.data.lowStock.find((p) => p.id === soapId);
+    assert(soapLow && soapLow.stock === 8, 'সাবান (স্টক ৮, লেভেল ১২) লো-স্টক তালিকায়');
+    assert(r.data.lowStockCount >= 1, 'লো-স্টক সংখ্যা রিপোর্টে আসে');
+
     // স্ট্যাটিক ফাইল
     const page = await fetch(BASE + '/');
     const html = await page.text();
     assert(page.status === 200 && html.includes('নেক্সোরা'), 'ফ্রন্টপেজ লোড হয়');
+    const i18nTxt = await (await fetch(BASE + '/js/i18n.js')).text();
+    const appTxt = await (await fetch(BASE + '/js/app.js')).text();
+    assert(i18nTxt.includes('navExpenses') && appTxt.includes('renderExpenses'), 'খরচের পেজ কোডে আছে (i18n + app)');
+    assert(appTxt.includes('lowStockThreshold') && appTxt.includes('lowStockCount'), 'লো-স্টক অ্যালার্ট কোডে আছে');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

@@ -44,6 +44,7 @@ function seed() {
     customers: [],
     sales: [],
     payments: [],
+    expenses: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -62,6 +63,7 @@ function load() {
     console.error('ডেটাবেজ ফাইল পড়া যায়নি, নতুন ডেটাবেজ তৈরি হচ্ছে:', err.message);
     seed();
   }
+  if (!db.expenses) db.expenses = [];
 }
 
 function persist() {
@@ -361,6 +363,7 @@ route('POST', '/api/products', async (req, res) => {
   const unit = String(body.unit || '').trim() || 'পিস';
   let packSize = Math.floor(Number(body.packSize) || 1);
   if (packSize < 1) packSize = 1;
+  const lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   if (barcode && db.products.some((p) => p.shopId === user.shopId && p.barcode === barcode)) {
     return send(res, 400, { error: 'BARCODE_TAKEN' });
   }
@@ -374,6 +377,7 @@ route('POST', '/api/products', async (req, res) => {
     stock,
     unit,
     packSize,
+    lowStock,
     createdAt: Date.now()
   };
   db.products.push(product);
@@ -399,6 +403,9 @@ route('POST', '/api/products/:id', async (req, res) => {
     let ps = Math.floor(Number(body.packSize) || 1);
     if (ps < 1) ps = 1;
     product.packSize = ps;
+  }
+  if (body.lowStock !== undefined) {
+    product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   }
   persist();
   send(res, 200, { ok: true, product });
@@ -600,6 +607,58 @@ route('GET', '/api/sales', async (req, res) => {
   send(res, 200, { sales });
 });
 
+/* ---- খরচ ---- */
+
+route('GET', '/api/expenses', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const expenses = db.expenses
+    .filter((e) => e.shopId === user.shopId && e.createdAt >= start)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const total = Math.round(expenses.reduce((a, e) => a + e.amount, 0) * 100) / 100;
+  send(res, 200, { expenses, total });
+});
+
+route('POST', '/api/expenses', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!amount || amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  const note = String(body.note || '').trim();
+  const expense = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    note,
+    amount,
+    createdAt: Date.now()
+  };
+  db.expenses.push(expense);
+  persist();
+  send(res, 200, { ok: true, expense });
+});
+
+route('POST', '/api/expenses/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.expenses.findIndex(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'NOT_FOUND' });
+  db.expenses.splice(idx, 1);
+  persist();
+  send(res, 200, { ok: true });
+});
+
 /* ---- মোবাইল স্ক্যানার সেশন ---- */
 
 const scanSessions = new Map();
@@ -698,10 +757,20 @@ route('GET', '/api/reports', async (req, res) => {
       .reduce((a, p) => a + p.buyPrice * p.stock, 0) * 100
   ) / 100;
 
-  const lowStock = db.products
-    .filter((p) => p.shopId === user.shopId && p.stock <= 5)
-    .sort((a, b) => a.stock - b.stock)
-    .slice(0, 10);
+  const lowStockAll = db.products
+    .filter((p) => p.shopId === user.shopId && p.stock <= (p.lowStock || 5))
+    .sort((a, b) => a.stock - b.stock);
+  const lowStock = lowStockAll.slice(0, 20);
+  const lowStockCount = lowStockAll.length;
+
+  const shopExpenses = db.expenses.filter((e) => e.shopId === user.shopId);
+  const todayExpense = Math.round(
+    shopExpenses.filter((e) => e.createdAt >= start).reduce((a, e) => a + e.amount, 0) * 100
+  ) / 100;
+  const monthExpense = Math.round(
+    shopExpenses.filter((e) => e.createdAt >= monthStart).reduce((a, e) => a + e.amount, 0) * 100
+  ) / 100;
+  const monthNet = Math.round((month.reduce((a, s) => a + s.profit, 0) - monthExpense) * 100) / 100;
 
   const topProducts = {};
   for (const s of shopSales) {
@@ -729,6 +798,10 @@ route('GET', '/api/reports', async (req, res) => {
     productCount: db.products.filter((p) => p.shopId === user.shopId).length,
     customerCount: db.customers.filter((c) => c.shopId === user.shopId).length,
     lowStock,
+    lowStockCount,
+    todayExpense,
+    monthExpense,
+    monthNet,
     bestSellers,
     recentPayments
   });
