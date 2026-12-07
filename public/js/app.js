@@ -879,6 +879,8 @@ let scanStream = null;
 let scanCallback = null;
 let scanTimer = null;
 let scanLoopRunning = false;
+let scanZxing = null;
+let scanZxingControls = null;
 let mobileScan = null;
 
 function openScanner(callback) {
@@ -975,39 +977,49 @@ $('#scan-modal').addEventListener('click', (e) => {
 async function startScanner() {
   const video = $('#scan-video');
   const status = $('#scan-status');
-  try {
-    if (!('BarcodeDetector' in window)) {
-      status.textContent = t('scanUnsupported');
-      return;
+  const handleCode = async (code) => {
+    status.textContent = t('scanFound', { code });
+    beep();
+    if (scanCallback) {
+      scanCallback(code);
+      closeScanner();
+    } else {
+      await scanToCart(code);
+      setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
     }
-    const detector = new window.BarcodeDetector();
-    scanStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }
-    });
-    video.srcObject = scanStream;
-    await video.play();
-    status.textContent = t('scanAim');
-    scanLoopRunning = true;
-    const tick = async () => {
-      if (!scanLoopRunning) return;
-      try {
-        const codes = await detector.detect(video);
-        if (codes.length > 0) {
-          const code = codes[0].rawValue;
-          status.textContent = t('scanFound', { code });
-          beep();
-          if (scanCallback) {
-            scanCallback(code);
-            closeScanner();
-          } else {
-            await scanToCart(code);
-            setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
+  };
+  try {
+    if ('BarcodeDetector' in window) {
+      const detector = new window.BarcodeDetector();
+      scanStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }
+      });
+      video.srcObject = scanStream;
+      await video.play();
+      status.textContent = t('scanAim');
+      scanLoopRunning = true;
+      const tick = async () => {
+        if (!scanLoopRunning) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length > 0) {
+            await handleCode(codes[0].rawValue);
           }
-        }
-      } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
-      scanTimer = setTimeout(tick, 350);
-    };
-    tick();
+        } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
+        scanTimer = setTimeout(tick, 350);
+      };
+      tick();
+    } else if (window.ZXing) {
+      status.textContent = t('scanStarting');
+      scanZxing = new window.ZXing.BrowserMultiFormatReader();
+      scanZxingControls = await scanZxing.decodeFromVideoDevice(null, video, (result) => {
+        if (result && scanLoopRunning) handleCode(result.getText());
+      });
+      scanLoopRunning = true;
+      status.textContent = t('scanAim');
+    } else {
+      status.textContent = t('scanUnsupported');
+    }
   } catch (err) {
     status.textContent = t('scanCamFail', { msg: err.message });
   }
@@ -1016,6 +1028,11 @@ async function startScanner() {
 function stopScanner() {
   scanLoopRunning = false;
   if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+  if (scanZxing) {
+    try { if (scanZxingControls) scanZxingControls.stop(); } catch (err) { /* ignore */ }
+    scanZxing = null;
+    scanZxingControls = null;
+  }
   if (scanStream) {
     scanStream.getTracks().forEach((t2) => t2.stop());
     scanStream = null;
