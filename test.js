@@ -103,6 +103,16 @@ async function run() {
     r = await api('POST', '/api/customers/' + karim.id + '/payment', { amount: 300 });
     assert(r.status === 200 && r.data.customer.due === 720, 'বাকি পরিশোধে বকেয়া কমে ৳৭২০ হয়েছে');
 
+    // লেজার: তারিখসহ প্রতিটি বাকি ও জমা এন্ট্রি (২ বাকি + ১ জমা = ৩)
+    r = await api('GET', '/api/customers/' + karim.id + '/ledger');
+    assert(
+      r.status === 200 && r.data.entries.length === 3 &&
+      r.data.entries.filter((e) => e.type === 'due').length === 2 &&
+      r.data.entries.filter((e) => e.type === 'payment').length === 1 &&
+      r.data.entries.every((e) => e.createdAt > 0),
+      'লেজারে তারিখসহ ৩টি এন্ট্রি (২ বাকি + ১ জমা)'
+    );
+
     // স্টক কমেছে? ৫০ - ৫ - ১০ - ২ = ৩৩
     r = await api('GET', '/api/products?barcode=8901234567890');
     assert(r.data.products[0].stock === 33, 'বিক্রির পর স্টক কমে ৩৩ হয়েছে');
