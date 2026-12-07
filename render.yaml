@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: nexora-sme
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: OWNER_USERNAME
+        value: owner
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
