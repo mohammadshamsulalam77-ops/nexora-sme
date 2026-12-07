@@ -461,6 +461,26 @@ route('POST', '/api/customers/:id/payment', async (req, res) => {
   send(res, 200, { ok: true, customer });
 });
 
+route('GET', '/api/customers/:id/ledger', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const customer = db.customers.find(
+    (c) => c.id === req.params.id && c.shopId === user.shopId
+  );
+  if (!customer) return send(res, 404, { error: 'CUSTOMER_NOT_FOUND' });
+  const dues = db.sales
+    .filter((s) => s.shopId === user.shopId && s.customerId === customer.id && s.type === 'due')
+    .map((s) => ({ type: 'due', amount: s.total, createdAt: s.createdAt }));
+  const pays = db.payments
+    .filter((p) => p.customerId === customer.id)
+    .map((p) => ({ type: 'payment', amount: p.amount, createdAt: p.createdAt }));
+  const entries = dues.concat(pays).sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, {
+    customer: { id: customer.id, name: customer.name, phone: customer.phone, due: customer.due },
+    entries
+  });
+});
+
 /* ---- বিক্রি ---- */
 
 route('POST', '/api/sales', async (req, res) => {
