@@ -510,6 +510,9 @@ route('POST', '/api/sales', async (req, res) => {
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length === 0) return send(res, 400, { error: 'NO_ITEMS' });
   const saleType = body.type === 'due' ? 'due' : 'cash';
+  const paymentMethod = ['bkash', 'nagad', 'bank'].includes(body.paymentMethod)
+    ? body.paymentMethod
+    : 'cash';
   let customer = null;
   if (saleType === 'due') {
     const name = String(body.customerName || '').trim();
@@ -575,6 +578,7 @@ route('POST', '/api/sales', async (req, res) => {
     cost: Math.round(costTotal * 100) / 100,
     profit: Math.round((total - costTotal) * 100) / 100,
     type: saleType,
+    paymentMethod,
     customerId: customer ? customer.id : null,
     customerName: customer ? customer.name : null,
     createdAt: Date.now()
@@ -583,6 +587,30 @@ route('POST', '/api/sales', async (req, res) => {
     customer.due = Math.round((customer.due + total) * 100) / 100;
   }
   db.sales.push(sale);
+  persist();
+  send(res, 200, { ok: true, sale });
+});
+
+route('POST', '/api/sales/:id/return', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const sale = db.sales.find(
+    (s) => s.id === req.params.id && s.shopId === user.shopId
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  if (sale.returned) return send(res, 400, { error: 'ALREADY_RETURNED' });
+  sale.returned = true;
+  sale.returnedAt = Date.now();
+  for (const item of sale.items) {
+    const product = db.products.find((p) => p.id === item.productId);
+    if (product) product.stock += item.qty;
+  }
+  if (sale.type === 'due' && sale.customerId) {
+    const customer = db.customers.find((c) => c.id === sale.customerId);
+    if (customer) {
+      customer.due = Math.round((customer.due - sale.total) * 100) / 100;
+    }
+  }
   persist();
   send(res, 200, { ok: true, sale });
 });
@@ -659,6 +687,83 @@ route('POST', '/api/expenses/:id/delete', async (req, res) => {
   send(res, 200, { ok: true });
 });
 
+/* ---- CSV এক্সপোর্ট ---- */
+
+function csvCell(v) {
+  const s = String(v == null ? '' : v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function csvRow(cells) {
+  return cells.map(csvCell).join(',') + '\r\n';
+}
+
+function csvStart(res, filename) {
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="' + filename + '"',
+    'Cache-Control': 'no-cache'
+  });
+  res.write('\ufeff');
+}
+
+route('GET', '/api/export/sales.csv', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const sales = db.sales
+    .filter((s) => s.shopId === user.shopId && s.createdAt >= start)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  csvStart(res, 'nexora-sales.csv');
+  res.write(csvRow(['Date', 'Products', 'Total', 'Type', 'Payment', 'Customer', 'Profit', 'Returned']));
+  for (const s of sales) {
+    res.write(csvRow([
+      new Date(s.createdAt).toISOString(),
+      s.items.map((i) => i.name + ' x' + i.qty).join('; '),
+      s.total,
+      s.type === 'due' ? 'Due' : 'Cash',
+      s.type === 'cash' ? (s.paymentMethod || 'cash') : '',
+      s.customerName || '',
+      s.profit,
+      s.returned ? 'Yes' : 'No'
+    ]));
+  }
+  res.end();
+});
+
+route('GET', '/api/export/expenses.csv', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const expenses = db.expenses
+    .filter((e) => e.shopId === user.shopId && e.createdAt >= start)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  csvStart(res, 'nexora-expenses.csv');
+  res.write(csvRow(['Date', 'Description', 'Amount']));
+  for (const e of expenses) {
+    res.write(csvRow([new Date(e.createdAt).toISOString(), e.note, e.amount]));
+  }
+  res.end();
+});
+
 /* ---- মোবাইল স্ক্যানার সেশন ---- */
 
 const scanSessions = new Map();
@@ -726,10 +831,21 @@ route('GET', '/api/reports', async (req, res) => {
   const shopSales = db.sales.filter((s) => s.shopId === user.shopId);
   const shopPayments = db.payments.filter((p) => p.shopId === user.shopId);
 
+  const activeSales = shopSales.filter((s) => !s.returned);
   const start = todayStart();
-  const today = shopSales.filter((s) => s.createdAt >= start);
+  const today = activeSales.filter((s) => s.createdAt >= start);
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
-  const month = shopSales.filter((s) => s.createdAt >= monthStart);
+  const month = activeSales.filter((s) => s.createdAt >= monthStart);
+
+  const byMethod = (list) => {
+    const m = { cash: 0, bkash: 0, nagad: 0, bank: 0 };
+    for (const s of list) {
+      if (s.type !== 'cash') continue;
+      const k = ['bkash', 'nagad', 'bank'].includes(s.paymentMethod) ? s.paymentMethod : 'cash';
+      m[k] = Math.round((m[k] + s.total) * 100) / 100;
+    }
+    return m;
+  };
 
   const sum = (list) => ({
     total: Math.round(list.reduce((a, s) => a + s.total, 0) * 100) / 100,
@@ -773,7 +889,7 @@ route('GET', '/api/reports', async (req, res) => {
   const monthNet = Math.round((month.reduce((a, s) => a + s.profit, 0) - monthExpense) * 100) / 100;
 
   const topProducts = {};
-  for (const s of shopSales) {
+  for (const s of activeSales) {
     for (const item of s.items) {
       if (!topProducts[item.name]) topProducts[item.name] = { name: item.name, qty: 0, amount: 0 };
       topProducts[item.name].qty += item.qty;
@@ -792,7 +908,9 @@ route('GET', '/api/reports', async (req, res) => {
   send(res, 200, {
     today: sum(today),
     month: sum(month),
-    allTime: sum(shopSales),
+    allTime: sum(activeSales),
+    todayMethods: byMethod(today),
+    monthMethods: byMethod(month),
     totalDue,
     stockValue,
     productCount: db.products.filter((p) => p.shopId === user.shopId).length,

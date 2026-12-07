@@ -81,7 +81,11 @@ function drawReceiptCanvas(sale, W) {
     add(typeof t === 'function' ? t('rcptDue') : 'Due', fBody, { bold: true });
     if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody);
   } else {
-    add(typeof t === 'function' ? t('rcptCash') : 'Cash', fBody, { bold: true });
+    const pm = sale.paymentMethod && sale.paymentMethod !== 'cash' ? sale.paymentMethod : null;
+    const label = pm
+      ? (typeof t === 'function' ? t('method' + pm.charAt(0).toUpperCase() + pm.slice(1)) : pm)
+      : (typeof t === 'function' ? t('rcptCash') : 'Cash');
+    add(label, fBody, { bold: true });
   }
   divider(8);
   add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
@@ -192,7 +196,11 @@ function printReceiptBrowser(sale) {
     <table class="rc-items">${rows}</table>
     <div class="rc-hr"></div>
     <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
-    <div class="${sale.type === 'due' ? 'rc-due' : 'rc-cash'}">${esc(sale.type === 'due' ? t('rcptDue') : t('rcptCash'))}${sale.type === 'due' && sale.customerName ? ' — ' + esc(sale.customerName) : ''}</div>
+    <div class="${sale.type === 'due' ? 'rc-due' : 'rc-cash'}">${esc(sale.type === 'due'
+      ? t('rcptDue') + (sale.customerName ? ' — ' + sale.customerName : '')
+      : sale.paymentMethod && sale.paymentMethod !== 'cash'
+        ? t('method' + sale.paymentMethod.charAt(0).toUpperCase() + sale.paymentMethod.slice(1))
+        : t('rcptCash'))}</div>
     <div class="rc-hr"></div>
     <div class="rc-center">${esc(t('rcptThanks'))}</div>
     <div class="rc-center rc-sub">Powered by Nexora SME</div>`;
