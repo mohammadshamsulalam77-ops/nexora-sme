@@ -489,15 +489,19 @@ function renderSearchResults() {
     return;
   }
   box.innerHTML = list
-    .map(
-      (p) => `<div class="search-result-row" onclick="addToCart('${p.id}')">
-        <div><strong>${esc(p.name)}</strong>${p.barcode ? ` <small dir="ltr" style="color:var(--muted)">${esc(p.barcode)}</small>` : ''}</div>
-        <div style="text-align:left">
-          <div><strong>${taka(p.sellPrice)}</strong></div>
-          <small style="color:${p.stock > 5 ? 'var(--muted)' : 'var(--red)'}">${esc(t('stockLabel'))} ${fmt(p.stock)}</small>
+    .map((p) => {
+      const unitName = p.unit || t('unitBase');
+      const packSize = p.packSize > 1 ? p.packSize : 1;
+      return `<div class="search-result-row" onclick="addToCart('${p.id}')">
+        <div><strong>${esc(p.name)}</strong>${p.barcode ? ` <small dir="ltr" style="color:var(--muted)">${esc(p.barcode)}</small>` : ''}
+          ${packSize > 1 ? `<small style="color:var(--orange-dark)">${esc(t('packPriceHint', { price: taka(p.sellPrice * packSize) }))}</small>` : ''}
         </div>
-      </div>`
-    )
+        <div style="text-align:left">
+          <div><strong>${taka(p.sellPrice)}</strong> <small>/ ${esc(unitName)}</small></div>
+          <small style="color:${p.stock > 5 ? 'var(--muted)' : 'var(--red)'}">${esc(t('stockLabel'))} ${fmt(p.stock)} ${esc(unitName)}${packSize > 1 ? ' · ' + esc(t('stockApprox', { packs: fmt(Math.floor(p.stock / packSize)) })) : ''}</small>
+        </div>
+      </div>`;
+    })
     .join('');
 }
 
@@ -505,16 +509,33 @@ window.addToCart = (productId) => {
   const p = products.find((x) => x.id === productId);
   if (!p) return;
   const existing = cart.find((c) => c.productId === productId);
-  if (existing) existing.qty += 1;
-  else cart.push({ productId, name: p.name, price: p.sellPrice, qty: 1 });
+  if (existing) existing.baseQty += 1;
+  else
+    cart.push({
+      productId,
+      name: p.name,
+      price: p.sellPrice,
+      baseQty: 1,
+      unitMode: 'base',
+      packSize: p.packSize > 1 ? p.packSize : 1,
+      unitName: p.unit || t('unitBase')
+    });
   renderCart();
 };
 
 window.cartQty = (productId, value) => {
   const item = cart.find((c) => c.productId === productId);
   if (!item) return;
-  item.qty = Math.max(0, Number(value) || 0);
-  if (item.qty === 0) cart = cart.filter((c) => c.productId !== productId);
+  const factor = item.unitMode === 'pack' ? item.packSize : 1;
+  item.baseQty = Math.max(0, Number(value) || 0) * factor;
+  if (item.baseQty === 0) cart = cart.filter((c) => c.productId !== productId);
+  renderCart();
+};
+
+window.cartUnit = (productId, mode) => {
+  const item = cart.find((c) => c.productId === productId);
+  if (!item) return;
+  item.unitMode = mode === 'pack' && item.packSize > 1 ? 'pack' : 'base';
   renderCart();
 };
 
@@ -529,23 +550,35 @@ function renderCart() {
     box.innerHTML = '<p style="color:var(--muted)">' + esc(t('cartEmpty')) + '</p>';
   } else {
     box.innerHTML = cart
-      .map(
-        (c) => `<div class="cart-item">
-          <div class="cart-item-name"><strong>${esc(c.name)}</strong><small>${taka(c.price)} × ${fmt(c.qty)} = ${taka(c.price * c.qty)}</small></div>
-          <input type="number" min="0" value="${c.qty}" onchange="cartQty('${c.productId}', this.value)" dir="ltr" />
+      .map((c) => {
+        const inPack = c.unitMode === 'pack';
+        const dispQty = inPack ? c.baseQty / c.packSize : c.baseQty;
+        const unitDisp = inPack ? t('unitPack', { n: fmt(c.packSize) }) : c.unitName;
+        return `<div class="cart-item">
+          <div class="cart-item-name">
+            <strong>${esc(c.name)}</strong>
+            <small>${taka(c.price)} / ${esc(c.unitName)} × ${fmt(dispQty)} ${esc(unitDisp)} = <strong>${taka(c.price * c.baseQty)}</strong></small>
+          </div>
+          ${c.packSize > 1
+            ? `<select class="cart-unit" onchange="cartUnit('${c.productId}', this.value)">
+                <option value="base" ${!inPack ? 'selected' : ''}>${esc(c.unitName)}</option>
+                <option value="pack" ${inPack ? 'selected' : ''}>${esc(t('unitPack', { n: fmt(c.packSize) }))}</option>
+              </select>`
+            : ''}
+          <input type="number" min="0" step="any" value="${dispQty}" onchange="cartQty('${c.productId}', this.value)" dir="ltr" />
           <button class="cart-remove" onclick="cartRemove('${c.productId}')" title="✕">✕</button>
-        </div>`
-      )
+        </div>`;
+      })
       .join('');
   }
-  const total = cart.reduce((a, c) => a + c.price * c.qty, 0);
+  const total = cart.reduce((a, c) => a + c.price * c.baseQty, 0);
   $('#cart-total').textContent = taka(total);
 }
 
 async function submitSale() {
   if (cart.length === 0) return toast(t('err.NO_ITEMS'), true);
   const body = {
-    items: cart,
+    items: cart.map((c) => ({ productId: c.productId, qty: c.baseQty })),
     type: saleType,
     customerName: saleType === 'due' ? $('#due-name').value.trim() : '',
     customerPhone: saleType === 'due' ? $('#due-phone').value.trim() : ''
@@ -586,9 +619,11 @@ async function renderProducts() {
               <div><label>${esc(t('barcodeLabel'))}</label><input name="barcode" id="new-barcode" dir="ltr" autocomplete="off" /></div>
               <button type="button" class="btn btn-blue btn-sm" id="scan-new-btn" style="height:42px">${esc(t('scanBtnSmall'))}</button>
             </div>
-            <div><label>${esc(t('buyPrice'))}</label><input name="buyPrice" type="number" min="0" step="0.01" dir="ltr" /></div>
-            <div><label>${esc(t('sellPrice'))} *</label><input name="sellPrice" type="number" min="0" step="0.01" required dir="ltr" /></div>
-            <div><label>${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
+            <div><label>${esc(t('unitLabel'))}</label><input name="unit" id="new-unit" placeholder="${esc(t('unitPh'))}" /></div>
+            <div><label id="packsize-label">${esc(t('packSizeLabel', { unit: t('unitBase') }))}</label><input name="packSize" id="new-packsize" type="number" min="1" step="1" dir="ltr" placeholder="${esc(t('packSizePh'))}" /></div>
+            <div><label id="buy-price-label">${esc(t('buyPrice', { unit: t('unitBase') }))}</label><input name="buyPrice" type="number" min="0" step="0.01" dir="ltr" /></div>
+            <div><label id="sell-price-label">${esc(t('sellPrice', { unit: t('unitBase') }))} *</label><input name="sellPrice" type="number" min="0" step="0.01" required dir="ltr" /></div>
+            <div><label id="stock-label">${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>
@@ -601,11 +636,26 @@ async function renderProducts() {
         <div id="product-table"></div>
       </div>`;
 
+    const updateUnitLabels = () => {
+      const unit = ($('#new-unit').value || '').trim() || t('unitBase');
+      const ps = Number($('#new-packsize').value) || 1;
+      $('#buy-price-label').textContent = t('buyPrice', { unit });
+      $('#sell-price-label').textContent = t('sellPrice', { unit });
+      $('#packsize-label').textContent = t('packSizeLabel', { unit });
+      $('#stock-label').textContent = ps > 1 ? t('stockPacksLabel') : t('stockQty');
+    };
+    $('#new-unit').addEventListener('input', updateUnitLabels);
+    $('#new-packsize').addEventListener('input', updateUnitLabels);
+
     $('#product-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      const packSize = Number(body.packSize) || 1;
+      if (packSize > 1 && body.stock) {
+        body.stock = (Number(body.stock) || 0) * packSize;
+      }
       try {
-        await api('/api/products', { method: 'POST', body: Object.fromEntries(fd.entries()) });
+        await api('/api/products', { method: 'POST', body });
         toast(t('productAddedToast'));
         renderProducts();
       } catch (err) {
@@ -650,19 +700,30 @@ function renderProductTable() {
 
 window.addStock = (id, current) => {
   const p = products.find((x) => x.id === id);
+  const unitName = p.unit || t('unitBase');
+  const packSize = p.packSize > 1 ? p.packSize : 1;
+  const hasPack = packSize > 1;
   openModal(`
     <h3>${esc(t('stockModalTitle', { name: p.name }))}</h3>
-    <p style="margin:8px 0 0;color:var(--muted)">${esc(t('currentStockLabel', { n: fmt(current) }))}</p>
+    <p style="margin:8px 0 0;color:var(--muted)">${esc(t('currentStockLabel', { n: fmt(current) }))}${hasPack ? ' · ' + esc(t('stockApprox', { packs: fmt(Math.floor(current / packSize)) })) : ''}</p>
     <form id="stock-form" style="margin-top:10px">
-      <label>${esc(t('stockEnterLabel'))}</label>
+      ${hasPack ? `<label>${esc(t('unitLabel'))}</label>
+      <select name="unitMode">
+        <option value="base">${esc(unitName)}</option>
+        <option value="pack">${esc(t('unitPack', { n: fmt(packSize) }))}</option>
+      </select>` : ''}
+      <label style="margin-top:8px">${esc(t('stockEnterLabel'))}</label>
       <input name="qty" type="number" min="1" step="1" required dir="ltr" />
       <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('addToStockBtn'))}</button></div>
     </form>`);
   $('#stock-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const qty = Number(new FormData(e.target).get('qty')) || 0;
+    const fd = new FormData(e.target);
+    const qty = Number(fd.get('qty')) || 0;
+    const mode = fd.get('unitMode') || 'base';
+    const added = qty * (mode === 'pack' ? packSize : 1);
     try {
-      await api('/api/products/' + id, { method: 'POST', body: { stock: current + qty } });
+      await api('/api/products/' + id, { method: 'POST', body: { stock: current + added } });
       closeModal();
       toast(t('stockUpdatedToast'));
       renderProducts();

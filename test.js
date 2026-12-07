@@ -111,16 +111,42 @@ async function run() {
     r = await api('POST', '/api/sales', { items: [{ productId: riceId, qty: 999 }], type: 'cash' });
     assert(r.status === 400, 'স্টকের চেয়ে বেশি বিক্রি প্রত্যাখ্যান');
 
+    // প্যাক/পিস (সিগারেট: ১ প্যাক = ২০ শলাকা) — ক্লায়েন্ট স্টক পিসে পাঠায় (৫ প্যাক × ২০ = ১০০)
+    r = await api('POST', '/api/products', {
+      name: 'সিগারেট', barcode: '8909999999999', buyPrice: 150, sellPrice: 160,
+      stock: 100, unit: 'শলাকা', packSize: 20
+    });
+    assert(
+      r.status === 200 && r.data.product.packSize === 20 && r.data.product.unit === 'শলাকা' && r.data.product.stock === 100,
+      'প্যাক প্রোডাক্ট (১ প্যাক = ২০ শলাকা, স্টক ১০০ শলাকা)'
+    );
+    const cigId = r.data.product.id;
+
+    // ২৫ শলাকা বিক্রি → স্টক ৭৫
+    r = await api('POST', '/api/sales', { items: [{ productId: cigId, qty: 25 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.total === 4000, '২৫ শলাকা বিক্রি (৳১৬ × ২৫ = ৳৪০০০)');
+
+    // ১ প্যাকেট বিক্রি (ক্লায়েন্ট ২০ শলাকা পাঠায়) → স্টক ৫৫
+    r = await api('POST', '/api/sales', { items: [{ productId: cigId, qty: 20 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.total === 3200, '১ প্যাকেট বিক্রি (৳১৬ × ২০ = ৳৩২০০)');
+
+    r = await api('GET', '/api/products?barcode=8909999999999');
+    assert(r.data.products[0].stock === 55, 'প্যাক বিক্রির পর স্টক ৫৫ শলাকা');
+
+    // ডিফল্ট: packSize ছাড়া প্রোডাক্ট → ১, ভুল packSize → ১
+    r = await api('POST', '/api/products', { name: 'চকলেট', sellPrice: 10, stock: 5, packSize: 0 });
+    assert(r.status === 200 && r.data.product.packSize === 1 && r.data.product.unit === 'পিস', 'ডিফল্ট প্যাক সাইজ ১, একক পিস');
+
     // রিপোর্ট
     r = await api('GET', '/api/reports');
-    assert(r.status === 200 && r.data.today.total === 1445, 'আজকের বিক্রির রিপোর্ট ৳১৪৪৫');
-    assert(r.data.today.cash === 425 && r.data.today.due === 1020, 'নগদ ৳৪২৫, বাকি ৳১০২০');
-    assert(r.data.today.profit === 255, 'আজকের লাভ ৳২৫৫');
+    assert(r.status === 200 && r.data.today.total === 8645, 'আজকের বিক্রির রিপোর্ট ৳৮৬৪৫ (প্যাক বিক্রি সহ)');
+    assert(r.data.today.cash === 7625 && r.data.today.due === 1020, 'নগদ ৳৭৬২৫, বাকি ৳১০২০');
+    assert(r.data.today.profit === 705, 'আজকের লাভ ৳৭০৫ (সিগারেট লাভ ৳৪৫০ সহ)');
     assert(r.data.totalDue === 720, 'মোট পাওনা ৳৭২০');
 
     // বিক্রির তালিকা
     r = await api('GET', '/api/sales?range=today');
-    assert(r.status === 200 && r.data.sales.length === 3, 'বিক্রির তালিকায় ৩টি বিল');
+    assert(r.status === 200 && r.data.sales.length === 5, 'বিক্রির তালিকায় ৫টি বিল');
 
     // দোকানি ওনার API ব্যবহার করতে পারবে না
     r = await api('GET', '/api/shops');

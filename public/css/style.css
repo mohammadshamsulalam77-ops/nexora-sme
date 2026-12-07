@@ -273,6 +273,11 @@ tr:hover td { background: #fafcff; }
   direction: ltr;
 }
 .cart-remove { background: none; border: none; color: var(--red); cursor: pointer; font-size: 17px; }
+.cart-unit {
+  width: auto;
+  padding: 6px 6px;
+  font-size: 12.5px;
+}
 
 .cart-total {
   display: flex;

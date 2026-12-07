@@ -345,6 +345,9 @@ route('POST', '/api/products', async (req, res) => {
   const sellPrice = Number(body.sellPrice) || 0;
   const stock = Number(body.stock) || 0;
   const barcode = String(body.barcode || '').trim();
+  const unit = String(body.unit || '').trim() || 'পিস';
+  let packSize = Math.floor(Number(body.packSize) || 1);
+  if (packSize < 1) packSize = 1;
   if (barcode && db.products.some((p) => p.shopId === user.shopId && p.barcode === barcode)) {
     return send(res, 400, { error: 'BARCODE_TAKEN' });
   }
@@ -356,6 +359,8 @@ route('POST', '/api/products', async (req, res) => {
     buyPrice,
     sellPrice,
     stock,
+    unit,
+    packSize,
     createdAt: Date.now()
   };
   db.products.push(product);
@@ -376,6 +381,12 @@ route('POST', '/api/products/:id', async (req, res) => {
   if (body.buyPrice !== undefined) product.buyPrice = Number(body.buyPrice) || 0;
   if (body.sellPrice !== undefined) product.sellPrice = Number(body.sellPrice) || 0;
   if (body.stock !== undefined) product.stock = Number(body.stock) || 0;
+  if (body.unit !== undefined) product.unit = String(body.unit).trim() || 'পিস';
+  if (body.packSize !== undefined) {
+    let ps = Math.floor(Number(body.packSize) || 1);
+    if (ps < 1) ps = 1;
+    product.packSize = ps;
+  }
   persist();
   send(res, 200, { ok: true, product });
 });
