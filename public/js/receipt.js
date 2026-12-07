@@ -1,0 +1,262 @@
+'use strict';
+
+/* ---------------- রিসিট প্রিন্ট: ব্লুটুথ থার্মাল (ESC/POS) + ব্রাউজার প্রিন্ট ---------------- */
+
+const BT_PRINTER_SERVICE = '000018f0-0000-1000-8000-00805f9b34fb';
+const BT_PRINTER_CHAR = '00002af1-0000-1000-8000-00805f9b34fb';
+const BT_SVC_FALLBACKS = [
+  '00001811-0000-1000-8000-00805f9b34fb',
+  '0000180a-0000-1000-8000-00805f9b34fb',
+  '0000ff00-0000-1000-8000-00805f9b34fb'
+];
+
+function receiptShop() {
+  return (typeof me !== 'undefined' && me && me.shop) ? me.shop : {};
+}
+
+function receiptMoney(v) {
+  return typeof taka === 'function' ? taka(v) : '৳' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+
+function receiptTime(ts) {
+  return new Date(ts).toLocaleTimeString((typeof LANG !== 'undefined' && LANG === 'bn') ? 'bn-BD' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function wrapRcpt(ctx, text, maxW) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const test = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(test).width <= maxW || !cur) cur = test;
+    else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+
+function drawReceiptCanvas(sale, W) {
+  const shop = receiptShop();
+  const c = document.createElement('canvas');
+  const ctx0 = c.getContext('2d');
+  const pad = Math.round(W * 0.035);
+  const inner = W - pad * 2;
+  const fBig = Math.round(W / 14.5);
+  const fHead = Math.round(W / 18);
+  const fBody = Math.round(W / 23);
+  const fSmall = Math.round(W / 29);
+  const font = (px, bold) => (bold ? '700 ' : '400 ') + px + "px 'Hind Siliguri', sans-serif";
+
+  const lines = [];
+  const add = (t, size, opts = {}) => lines.push({ t: String(t || ''), size, align: opts.align || 'l', bold: !!opts.bold, gap: opts.gap || 0, two: null });
+  const addTwo = (left, right, size, opts = {}) => lines.push({ t: '', size, align: 'l', bold: !!opts.bold, gap: opts.gap || 0, two: { left: String(left || ''), right: String(right || '') } });
+  const divider = (gap) => {
+    ctx0.font = font(fSmall, false);
+    const n = Math.max(8, Math.floor(inner / ctx0.measureText('-').width));
+    add('-'.repeat(n), fSmall, { align: 'c', gap: gap || 0 });
+  };
+
+  String(shop.name || '').split(/\n/).forEach((n) => add(n, fBig, { align: 'c', bold: true }));
+  if (shop.phone) add('☎ ' + shop.phone, fSmall, { align: 'c' });
+  divider(6);
+  add((typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.id || '').slice(0, 8).toUpperCase(), fSmall);
+  add(typeof dfull === 'function' ? dfull(sale.createdAt) : new Date(sale.createdAt).toLocaleDateString(), fSmall);
+  add(receiptTime(sale.createdAt), fSmall);
+  divider(6);
+
+  for (const it of (sale.items || [])) {
+    ctx0.font = font(fBody, true);
+    const right = receiptMoney(it.qty * it.price);
+    const rightW = ctx0.measureText(right).width;
+    const wrapped = wrapRcpt(ctx0, it.name, inner - rightW - 12);
+    wrapped.forEach((ln, i) => {
+      if (i === 0) addTwo(ln, right, fBody, { bold: true });
+      else add(ln, fBody);
+    });
+    add('   ' + (typeof fmt === 'function' ? fmt(it.qty) : it.qty) + ' × ' + receiptMoney(it.price), fSmall);
+  }
+  divider(6);
+  addTwo(typeof t === 'function' ? t('rcptTotal') : 'Total', receiptMoney(sale.total), fHead, { bold: true, gap: 4 });
+  if (sale.type === 'due') {
+    add(typeof t === 'function' ? t('rcptDue') : 'Due', fBody, { bold: true });
+    if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody);
+  } else {
+    add(typeof t === 'function' ? t('rcptCash') : 'Cash', fBody, { bold: true });
+  }
+  divider(8);
+  add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
+  add('Powered by Nexora SME', fSmall, { align: 'c' });
+
+  let y = pad;
+  for (const ln of lines) {
+    ctx0.font = font(ln.size, ln.bold);
+    ln.h = Math.ceil(ln.size * 1.45) + ln.gap;
+    ln.y = y;
+    y += ln.h;
+  }
+  c.width = W;
+  c.height = y + pad;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#000';
+  for (const ln of lines) {
+    ctx.font = font(ln.size, ln.bold);
+    const mid = ln.y + ln.gap + ln.size * 0.9;
+    if (ln.two) {
+      ctx.textAlign = 'left';
+      ctx.fillText(ln.two.left, pad, mid);
+      ctx.textAlign = 'right';
+      ctx.fillText(ln.two.right, W - pad, mid);
+    } else if (ln.align === 'c') {
+      ctx.textAlign = 'center';
+      ctx.fillText(ln.t, W / 2, mid);
+    } else {
+      ctx.textAlign = 'left';
+      ctx.fillText(ln.t, pad, mid);
+    }
+  }
+  return c;
+}
+
+function canvasToEscPos(canvas) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, w, h).data;
+  const rowBytes = Math.ceil(w / 8);
+  const out = [0x1B, 0x40, 0x1B, 0x61, 0x01];
+  out.push(0x1D, 0x76, 0x30, 0x00, rowBytes & 255, (rowBytes >> 8) & 255, h & 255, (h >> 8) & 255);
+  for (let y = 0; y < h; y++) {
+    for (let b = 0; b < rowBytes; b++) {
+      let v = 0;
+      for (let i = 0; i < 8; i++) {
+        const x = b * 8 + i;
+        if (x >= w) break;
+        const o = (y * w + x) * 4;
+        const lum = 0.299 * img[o] + 0.587 * img[o + 1] + 0.114 * img[o + 2];
+        if (img[o + 3] > 127 && lum < 160) v |= (0x80 >> i);
+      }
+      out.push(v);
+    }
+  }
+  out.push(0x1B, 0x64, 0x04, 0x1D, 0x56, 0x42, 0x00);
+  return new Uint8Array(out);
+}
+
+window.printReceiptBt = async (canvas) => {
+  if (!navigator.bluetooth) throw new Error(typeof t === 'function' ? t('btNotSupported') : 'Bluetooth unsupported');
+  const device = await navigator.bluetooth.requestDevice({
+    acceptAllDevices: true,
+    optionalServices: [BT_PRINTER_SERVICE].concat(BT_SVC_FALLBACKS)
+  });
+  const data = canvasToEscPos(canvas);
+  const server = await device.gatt.connect();
+  let char = null;
+  try {
+    const svc = await server.getPrimaryService(BT_PRINTER_SERVICE);
+    char = await svc.getCharacteristic(BT_PRINTER_CHAR);
+  } catch (e) {
+    const services = await server.getPrimaryServices();
+    for (const s of services) {
+      const chars = await s.getCharacteristics();
+      for (const ch of chars) {
+        if (ch.properties.write || ch.properties.writeWithoutResponse) { char = ch; break; }
+      }
+      if (char) break;
+    }
+  }
+  if (!char) throw new Error(typeof t === 'function' ? t('btNoPrinter') : 'Printer not found');
+  const CHUNK = 180;
+  for (let off = 0; off < data.length; off += CHUNK) {
+    const chunk = data.slice(off, Math.min(off + CHUNK, data.length));
+    if (char.properties.write) await char.writeValue(chunk);
+    else await char.writeValueWithoutResponse(chunk);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+
+function printReceiptBrowser(sale) {
+  const shop = receiptShop();
+  const rows = (sale.items || []).map((it) =>
+    `<tr><td>${esc(it.name)}<div class="rc-sub">${fmt(it.qty)} × ${receiptMoney(it.price)}</div></td><td class="rc-r">${receiptMoney(it.qty * it.price)}</td></tr>`
+  ).join('');
+  const el = document.getElementById('print-area') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'print-area' }));
+  el.innerHTML = `
+    <div class="rc-shop">${esc(String(shop.name || '').replace(/\n/g, ' '))}</div>
+    ${shop.phone ? '<div class="rc-center rc-sub">' + esc(shop.phone) + '</div>' : ''}
+    <div class="rc-hr"></div>
+    <div class="rc-sub">${esc(t('rcptNo'))}: ${(sale.id || '').slice(0, 8).toUpperCase()}</div>
+    <div class="rc-sub">${esc(dfull(sale.createdAt))} ${esc(receiptTime(sale.createdAt))}</div>
+    <div class="rc-hr"></div>
+    <table class="rc-items">${rows}</table>
+    <div class="rc-hr"></div>
+    <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
+    <div class="${sale.type === 'due' ? 'rc-due' : 'rc-cash'}">${esc(sale.type === 'due' ? t('rcptDue') : t('rcptCash'))}${sale.type === 'due' && sale.customerName ? ' — ' + esc(sale.customerName) : ''}</div>
+    <div class="rc-hr"></div>
+    <div class="rc-center">${esc(t('rcptThanks'))}</div>
+    <div class="rc-center rc-sub">Powered by Nexora SME</div>`;
+  document.body.classList.add('printing');
+  window.print();
+  setTimeout(() => {
+    document.body.classList.remove('printing');
+    el.innerHTML = '';
+  }, 400);
+}
+
+window.printReceipt = async (sale) => {
+  if (!sale) return;
+  await (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve());
+  let dots = Number(localStorage.getItem('nexora_receipt_w')) || 384;
+  openModal(`
+    <h3>${esc(t('receiptTitle'))}</h3>
+    <div class="rcpt-wrap"><canvas id="rcpt-canvas" class="rcpt-preview"></canvas></div>
+    <div class="rcpt-width">
+      <label>${esc(t('printerWidth'))}</label>
+      <select id="rcpt-width">
+        <option value="384" ${dots === 384 ? 'selected' : ''}>${esc(t('rcpt58'))}</option>
+        <option value="576" ${dots === 576 ? 'selected' : ''}>${esc(t('rcpt80'))}</option>
+      </select>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" id="rcpt-bt-btn">${esc(t('btPrintBtn'))}</button>
+      <button class="btn btn-blue" id="rcpt-browser-btn">${esc(t('browserPrintBtn'))}</button>
+      <button class="btn btn-ghost" id="rcpt-close-btn">${esc(t('closeNoPrint'))}</button>
+    </div>
+    <p id="rcpt-status" style="color:var(--muted);font-size:13.5px;min-height:18px"></p>`);
+  const draw = () => {
+    dots = Number($('#rcpt-width').value) || 384;
+    localStorage.setItem('nexora_receipt_w', String(dots));
+    const src = drawReceiptCanvas(sale, dots);
+    const el = $('#rcpt-canvas');
+    el.width = src.width;
+    el.height = src.height;
+    el.getContext('2d').drawImage(src, 0, 0);
+  };
+  draw();
+  $('#rcpt-width').addEventListener('change', draw);
+  $('#rcpt-close-btn').addEventListener('click', closeModal);
+  $('#rcpt-browser-btn').addEventListener('click', () => printReceiptBrowser(sale));
+  $('#rcpt-bt-btn').addEventListener('click', async () => {
+    const status = $('#rcpt-status');
+    status.textContent = t('btConnecting');
+    try {
+      await window.printReceiptBt($('#rcpt-canvas'));
+      status.textContent = t('btDone');
+      toast(t('btDone'));
+    } catch (err) {
+      status.textContent = t('btFail', { msg: err.message || '' });
+    }
+  });
+};
+
+window.printReceiptById = async (id) => {
+  try {
+    const { sales } = await api('/api/sales?range=month');
+    const sale = (sales || []).find((s) => s.id === id);
+    if (!sale) return toast(t('err.NOT_FOUND'), true);
+    window.printReceipt(sale);
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};

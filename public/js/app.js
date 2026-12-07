@@ -635,6 +635,7 @@ async function submitSale() {
       })
     );
     renderPOS();
+    if (window.printReceipt) window.printReceipt(sale);
   } catch (err) {
     toast(terr(err), true);
   }
@@ -922,7 +923,7 @@ async function renderSales() {
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
-              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
               <tbody>
                 ${sales.map((s) => `
                   <tr>
@@ -933,6 +934,7 @@ async function renderSales() {
                       ? '<span class="badge badge-green">' + esc(t('cashBadge')) + '</span>'
                       : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
                     <td style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
+                    <td><button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button></td>
                   </tr>`).join('')}
               </tbody>
             </table></div>`}

@@ -230,6 +230,13 @@ async function run() {
     const qrLib = await fetch(BASE + '/js/vendor/qrcode.min.js');
     assert(qrLib.status === 200, 'QR লাইব্রেরি লোড হয়');
 
+    // রিসিট প্রিন্ট মডিউল
+    const rcpt = await fetch(BASE + '/js/receipt.js');
+    const rcptTxt = await rcpt.text();
+    assert(rcpt.status === 200 && rcptTxt.includes('canvasToEscPos') && rcptTxt.includes('printReceiptBt'), 'রিসিট প্রিন্ট মডিউল লোড হয়');
+    const idxHtml = await (await fetch(BASE + '/')).text();
+    assert(idxHtml.includes('js/receipt.js') && idxHtml.includes('js/fonts.css') === false && idxHtml.includes('css/fonts.css'), 'রিসিট স্ক্রিপ্ট HTML-এ যুক্ত');
+
     // ওনার ব্যাকআপ এক্সপোর্ট
     token = ownerToken;
     r = await api('GET', '/api/export');
