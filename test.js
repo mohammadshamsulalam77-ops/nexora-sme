@@ -234,6 +234,7 @@ async function run() {
     const rcpt = await fetch(BASE + '/js/receipt.js');
     const rcptTxt = await rcpt.text();
     assert(rcpt.status === 200 && rcptTxt.includes('canvasToEscPos') && rcptTxt.includes('printReceiptBt'), 'রিসিট প্রিন্ট মডিউল লোড হয়');
+    assert(rcptTxt.includes("'method' + pm.charAt(0)") && rcptTxt.includes('rc-meta') && rcptTxt.includes('rc-pay'), 'রিসিটে পেমেন্ট মেথড ও POS-লেআউট আছে');
     const idxHtml = await (await fetch(BASE + '/')).text();
     assert(idxHtml.includes('js/receipt.js') && idxHtml.includes('js/fonts.css') === false && idxHtml.includes('css/fonts.css'), 'রিসিট স্ক্রিপ্ট HTML-এ যুক্ত');
 

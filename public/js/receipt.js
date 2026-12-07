@@ -50,44 +50,57 @@ function drawReceiptCanvas(sale, W) {
   const lines = [];
   const add = (t, size, opts = {}) => lines.push({ t: String(t || ''), size, align: opts.align || 'l', bold: !!opts.bold, gap: opts.gap || 0, two: null });
   const addTwo = (left, right, size, opts = {}) => lines.push({ t: '', size, align: 'l', bold: !!opts.bold, gap: opts.gap || 0, two: { left: String(left || ''), right: String(right || '') } });
-  const divider = (gap) => {
+  const dash = (gap) => {
     ctx0.font = font(fSmall, false);
-    const n = Math.max(8, Math.floor(inner / ctx0.measureText('-').width));
-    add('-'.repeat(n), fSmall, { align: 'c', gap: gap || 0 });
+    const unit = ctx0.measureText('- ').width || 6;
+    const n = Math.max(10, Math.floor(inner / unit));
+    add(Array(Math.min(n, 48)).fill('-').join(' '), fSmall, { gap: gap || 0 });
   };
 
   String(shop.name || '').split(/\n/).forEach((n) => add(n, fBig, { align: 'c', bold: true }));
-  if (shop.phone) add('☎ ' + shop.phone, fSmall, { align: 'c' });
-  divider(6);
-  add((typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.id || '').slice(0, 8).toUpperCase(), fSmall);
-  add(typeof dfull === 'function' ? dfull(sale.createdAt) : new Date(sale.createdAt).toLocaleDateString(), fSmall);
-  add(receiptTime(sale.createdAt), fSmall);
-  divider(6);
+  if (shop.phone) add('☎ ' + shop.phone, fSmall, { align: 'c', gap: 2 });
+  dash();
+  addTwo(
+    (typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.id || '').slice(0, 8).toUpperCase(),
+    (typeof dfull === 'function' ? dfull(sale.createdAt) : new Date(sale.createdAt).toLocaleDateString()) + ' ' + receiptTime(sale.createdAt),
+    fSmall
+  );
+  dash();
 
   for (const it of (sale.items || [])) {
     ctx0.font = font(fBody, true);
     const right = receiptMoney(it.qty * it.price);
     const rightW = ctx0.measureText(right).width;
-    const wrapped = wrapRcpt(ctx0, it.name, inner - rightW - 12);
+    const wrapped = wrapRcpt(ctx0, it.name, inner - rightW - 10);
     wrapped.forEach((ln, i) => {
       if (i === 0) addTwo(ln, right, fBody, { bold: true });
       else add(ln, fBody);
     });
-    add('   ' + (typeof fmt === 'function' ? fmt(it.qty) : it.qty) + ' × ' + receiptMoney(it.price), fSmall);
+    add('   ' + (typeof fmt === 'function' ? fmt(it.qty) : it.qty) + ' × ' + receiptMoney(it.price), fSmall, { gap: 2 });
   }
-  divider(6);
-  addTwo(typeof t === 'function' ? t('rcptTotal') : 'Total', receiptMoney(sale.total), fHead, { bold: true, gap: 4 });
+  const totalQty = (sale.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  add(
+    typeof t === 'function'
+      ? t('rcptItemsCount', { n: (typeof fmt === 'function' ? fmt(sale.items.length) : String(sale.items.length)), q: (typeof fmt === 'function' ? fmt(totalQty) : String(totalQty)) })
+      : sale.items.length + ' items',
+    fSmall,
+    { align: 'c', gap: 2 }
+  );
+  dash();
+  addTwo(typeof t === 'function' ? t('rcptTotal') : 'Total', receiptMoney(sale.total), Math.round(W / 16), { bold: true, gap: 4 });
+  dash();
+
   if (sale.type === 'due') {
-    add(typeof t === 'function' ? t('rcptDue') : 'Due', fBody, { bold: true });
-    if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody);
+    addTwo(typeof t === 'function' ? t('rcptDue') : 'Due', receiptMoney(sale.total), fBody, { bold: true });
+    if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 2 });
   } else {
     const pm = sale.paymentMethod && sale.paymentMethod !== 'cash' ? sale.paymentMethod : null;
     const label = pm
       ? (typeof t === 'function' ? t('method' + pm.charAt(0).toUpperCase() + pm.slice(1)) : pm)
       : (typeof t === 'function' ? t('rcptCash') : 'Cash');
-    add(label, fBody, { bold: true });
+    addTwo(label, receiptMoney(sale.total), fBody, { bold: true });
   }
-  divider(8);
+  dash(6);
   add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
   add('Powered by Nexora SME', fSmall, { align: 'c' });
 
@@ -183,24 +196,29 @@ window.printReceiptBt = async (canvas) => {
 function printReceiptBrowser(sale) {
   const shop = receiptShop();
   const rows = (sale.items || []).map((it) =>
-    `<tr><td>${esc(it.name)}<div class="rc-sub">${fmt(it.qty)} × ${receiptMoney(it.price)}</div></td><td class="rc-r">${receiptMoney(it.qty * it.price)}</td></tr>`
+    `<tr><td><strong>${esc(it.name)}</strong><div class="rc-sub">${fmt(it.qty)} × ${receiptMoney(it.price)}</div></td><td class="rc-r"><strong>${receiptMoney(it.qty * it.price)}</strong></td></tr>`
   ).join('');
+  const totalQty = (sale.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
+  const itemsCount = t('rcptItemsCount', { n: fmt(sale.items.length), q: fmt(totalQty) });
+  const payLabel = sale.type === 'due'
+    ? t('rcptDue')
+    : (sale.paymentMethod && sale.paymentMethod !== 'cash'
+      ? t('method' + sale.paymentMethod.charAt(0).toUpperCase() + sale.paymentMethod.slice(1))
+      : t('rcptCash'));
   const el = document.getElementById('print-area') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'print-area' }));
   el.innerHTML = `
     <div class="rc-shop">${esc(String(shop.name || '').replace(/\n/g, ' '))}</div>
-    ${shop.phone ? '<div class="rc-center rc-sub">' + esc(shop.phone) + '</div>' : ''}
+    ${shop.phone ? '<div class="rc-center rc-sub">☎ ' + esc(shop.phone) + '</div>' : ''}
     <div class="rc-hr"></div>
-    <div class="rc-sub">${esc(t('rcptNo'))}: ${(sale.id || '').slice(0, 8).toUpperCase()}</div>
-    <div class="rc-sub">${esc(dfull(sale.createdAt))} ${esc(receiptTime(sale.createdAt))}</div>
+    <div class="rc-meta"><span>${esc(t('rcptNo'))}: ${(sale.id || '').slice(0, 8).toUpperCase()}</span><span>${esc(dfull(sale.createdAt))} ${esc(receiptTime(sale.createdAt))}</span></div>
     <div class="rc-hr"></div>
     <table class="rc-items">${rows}</table>
+    <div class="rc-center rc-sub">${esc(itemsCount)}</div>
     <div class="rc-hr"></div>
     <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
-    <div class="${sale.type === 'due' ? 'rc-due' : 'rc-cash'}">${esc(sale.type === 'due'
-      ? t('rcptDue') + (sale.customerName ? ' — ' + sale.customerName : '')
-      : sale.paymentMethod && sale.paymentMethod !== 'cash'
-        ? t('method' + sale.paymentMethod.charAt(0).toUpperCase() + sale.paymentMethod.slice(1))
-        : t('rcptCash'))}</div>
+    <div class="rc-hr"></div>
+    <div class="rc-pay"><span>${esc(payLabel)}</span><span>${receiptMoney(sale.total)}</span></div>
+    ${sale.type === 'due' && sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
     <div class="rc-hr"></div>
     <div class="rc-center">${esc(t('rcptThanks'))}</div>
     <div class="rc-center rc-sub">Powered by Nexora SME</div>`;
