@@ -63,7 +63,7 @@
   <div id="scan-modal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3 data-i18n="scanTitle"></h3>
+        <h3 id="scan-title" data-i18n="scanTitle"></h3>
         <button class="modal-close" id="scan-close">✕</button>
       </div>
       <button class="btn btn-green btn-block" id="mobile-scan-btn" data-i18n="mobileScanBtn"></button>
@@ -78,6 +78,7 @@
         <p class="scan-hint" data-i18n="mobileScanOpen"></p>
       </div>
       <div class="scan-divider"><span data-i18n="scanOrDivider"></span></div>
+      <p id="scan-support" class="scan-status"></p>
       <video id="scan-video" playsinline muted></video>
       <p id="scan-status" class="scan-status" data-i18n="scanStarting"></p>
       <p class="scan-hint" data-i18n="scanHint"></p>

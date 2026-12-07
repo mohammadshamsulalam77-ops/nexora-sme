@@ -889,6 +889,9 @@ function openScanner(callback) {
   $('#mobile-scan-box').classList.add('hidden');
   $('#mobile-scan-btn').textContent = t('mobileScanBtn');
   $('#mobile-scan-status').textContent = '';
+  $('#scan-title').textContent = scanCallback ? t('scanTitleProduct') : t('scanTitle');
+  const hasBuiltin = ('BarcodeDetector' in window) || !!window.ZXing;
+  $('#scan-support').textContent = hasBuiltin ? t('scanBuiltinYes') : t('scanBuiltinNo');
   $('#scan-modal').classList.remove('hidden');
   $('#scan-status').textContent = t('scanStarting');
   startScanner();
