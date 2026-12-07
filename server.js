@@ -237,6 +237,19 @@ route('GET', '/api/shops', async (req, res) => {
   send(res, 200, { shops });
 });
 
+route('GET', '/api/export', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const copy = { ...db, sessions: [] };
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="nexora-backup-' + stamp + '.json"',
+    'Cache-Control': 'no-cache'
+  });
+  res.end(JSON.stringify(copy, null, 2));
+});
+
 route('POST', '/api/shops', async (req, res) => {
   const user = requireAuth(req, res, ['owner']);
   if (!user) return;
@@ -730,6 +743,8 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
   '.ico': 'image/x-icon',
   '.json': 'application/json; charset=utf-8'
 };
