@@ -93,12 +93,22 @@ function drawReceiptCanvas(sale, W) {
   if (sale.type === 'due') {
     addTwo(typeof t === 'function' ? t('rcptDue') : 'Due', receiptMoney(sale.total), fBody, { bold: true });
     if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 2 });
+  } else if (sale.type === 'emi') {
+    addTwo(typeof t === 'function' ? t('rcptDue') : 'Due', receiptMoney(sale.total - (sale.down || 0)), fBody, { bold: true });
+    if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 2 });
   } else {
     const pm = sale.paymentMethod && sale.paymentMethod !== 'cash' ? sale.paymentMethod : null;
     const label = pm
       ? (typeof t === 'function' ? t('method' + pm.charAt(0).toUpperCase() + pm.slice(1)) : pm)
       : (typeof t === 'function' ? t('rcptCash') : 'Cash');
     addTwo(label, receiptMoney(sale.total), fBody, { bold: true });
+  }
+  if (sale.membership) {
+    add(
+      (typeof t === 'function' ? t('rcptMembership') : 'Membership') + ': ' + sale.membership,
+      fSmall,
+      { align: 'c', gap: 2 }
+    );
   }
   dash(6);
   add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
@@ -218,7 +228,8 @@ function printReceiptBrowser(sale) {
     <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
     <div class="rc-hr"></div>
     <div class="rc-pay"><span>${esc(payLabel)}</span><span>${receiptMoney(sale.total)}</span></div>
-    ${sale.type === 'due' && sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
+    ${sale.type !== 'cash' && sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
+    ${sale.membership ? '<div class="rc-sub" dir="ltr">' + esc(t('rcptMembership')) + ': ' + esc(sale.membership) + '</div>' : ''}
     <div class="rc-hr"></div>
     <div class="rc-center">${esc(t('rcptThanks'))}</div>
     <div class="rc-center rc-sub">Powered by Nexora SME</div>`;
