@@ -410,8 +410,8 @@ async function renderDashboard() {
         <h3>${esc(t('lowStockTitle'))} <span class="badge ${r.lowStockCount > 0 ? 'badge-orange' : 'badge-green'}">${fmt(r.lowStockCount)}</span></h3>
         ${r.lowStock.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noLowStock')) + '</p>'
-          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thStock'))}</th></tr></thead><tbody>
-              ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td></tr>`).join('')}
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th class="ta-r">${esc(t('thStock'))}</th></tr></thead><tbody>
+              ${r.lowStock.map((p) => `<tr><td>${esc(p.name)}</td><td class="ta-r"><span class="badge ${p.stock === 0 ? 'badge-red' : 'badge-orange'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td></tr>`).join('')}
             </tbody></table></div>`}
       </div>
 
@@ -419,8 +419,8 @@ async function renderDashboard() {
         <h3>${esc(t('bestSellersTitle'))}</h3>
         ${r.bestSellers.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesYet')) + '</p>'
-          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thQty'))}</th><th>${esc(t('thAmount'))}</th></tr></thead><tbody>
-              ${r.bestSellers.map((p) => `<tr><td>${esc(p.name)}</td><td>${fmt(p.qty)}</td><td>${taka(p.amount)}</td></tr>`).join('')}
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thName'))}</th><th class="ta-r">${esc(t('thQty'))}</th><th class="ta-r">${esc(t('thAmount'))}</th></tr></thead><tbody>
+              ${r.bestSellers.map((p) => `<tr><td>${esc(p.name)}</td><td class="ta-r">${fmt(p.qty)}</td><td class="ta-r">${taka(p.amount)}</td></tr>`).join('')}
             </tbody></table></div>`}
       </div>
 
@@ -428,8 +428,8 @@ async function renderDashboard() {
         <h3>${esc(t('recentPaymentsTitle'))}</h3>
         ${r.recentPayments.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noPayments')) + '</p>'
-          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thCustomer'))}</th><th>${esc(t('thAmount'))}</th><th>${esc(t('thTime'))}</th></tr></thead><tbody>
-              ${r.recentPayments.map((p) => `<tr><td>${esc(p.customerName)}</td><td style="color:var(--green)">${taka(p.amount)}</td><td>${dt(p.createdAt)}</td></tr>`).join('')}
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thCustomer'))}</th><th class="ta-r">${esc(t('thAmount'))}</th><th class="ta-r">${esc(t('thTime'))}</th></tr></thead><tbody>
+              ${r.recentPayments.map((p) => `<tr><td>${esc(p.customerName)}</td><td class="ta-r" style="color:var(--green)">${taka(p.amount)}</td><td class="ta-r nowrap">${dt(p.createdAt)}</td></tr>`).join('')}
             </tbody></table></div>`}
       </div>`;
   } catch (err) {
@@ -748,15 +748,15 @@ function renderProductTable() {
   $('#product-table').innerHTML = list.length === 0
     ? '<p style="color:var(--muted)">' + esc(t('noProducts')) + '</p>'
     : `<div class="table-wrap"><table>
-        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thBarcode'))}</th><th>${esc(t('thBuyPrice'))}</th><th>${esc(t('thSellPrice'))}</th><th>${esc(t('thStock'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('thBarcode'))}</th><th class="ta-r">${esc(t('thBuyPrice'))}</th><th class="ta-r">${esc(t('thSellPrice'))}</th><th class="ta-r">${esc(t('thStock'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
         <tbody>
           ${list.map((p) => `
             <tr>
               <td><strong>${esc(p.name)}</strong></td>
               <td dir="ltr">${esc(p.barcode || '—')}</td>
-              <td>${taka(p.buyPrice)}</td>
-              <td>${taka(p.sellPrice)}</td>
-              <td><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= (p.lowStock || 5) ? 'badge-orange' : 'badge-green'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td>
+              <td class="ta-r">${taka(p.buyPrice)}</td>
+              <td class="ta-r">${taka(p.sellPrice)}</td>
+              <td class="ta-r"><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= (p.lowStock || 5) ? 'badge-orange' : 'badge-green'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td>
               <td>
                 <button class="btn btn-sm btn-blue" onclick="addStock('${p.id}', ${p.stock})">${esc(t('addStockBtn'))}</button>
                 <button class="btn btn-sm btn-danger" onclick="deleteProduct('${p.id}')">${esc(t('btnDelete'))}</button>
@@ -864,7 +864,7 @@ function renderCustomerTable() {
   $('#customer-table').innerHTML = list.length === 0
     ? '<p style="color:var(--muted)">' + esc(t('noCustomers')) + '</p>'
     : `<div class="table-wrap"><table>
-        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('numberLabel'))}</th><th>${esc(t('shopAddress'))}</th><th>${esc(t('dueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+        <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('numberLabel'))}</th><th>${esc(t('shopAddress'))}</th><th class="ta-r">${esc(t('dueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
         <tbody>
           ${list.map((c) => `
             <tr>
@@ -895,11 +895,11 @@ window.customerLedger = async (id, name) => {
       ${entries.length === 0
         ? '<p style="color:var(--muted)">' + esc(t('noLedger')) + '</p>'
         : `<div class="table-wrap"><table>
-            <thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thAmount'))}</th></tr></thead>
+            <thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thAmount'))}</th></tr></thead>
             <tbody>
               ${entries.map((e) => `
                 <tr>
-                  <td>${dt(e.createdAt)}</td>
+                  <td class="nowrap">${dt(e.createdAt)}</td>
                   <td>${e.type === 'due'
                     ? '<span class="badge badge-orange">' + esc(t('ledgerDue')) + '</span>'
                     : '<span class="badge badge-green">' + esc(t('ledgerPay')) + '</span>'}</td>
@@ -966,8 +966,8 @@ async function renderExpenses() {
         </div>
         ${r.expenses.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noExpenses')) + '</p>'
-          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('expenseNote'))}</th><th>${esc(t('thAmount'))}</th><th>${esc(t('thActions'))}</th></tr></thead><tbody>
-              ${r.expenses.map((e) => `<tr><td>${dt(e.createdAt)}</td><td>${esc(e.note || '—')}</td><td style="color:var(--red)">${taka(e.amount)}</td><td><button class="btn btn-sm btn-danger" onclick="deleteExpense('${e.id}')">${esc(t('btnDelete'))}</button></td></tr>`).join('')}
+          : `<div class="table-wrap"><table><thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('expenseNote'))}</th><th class="ta-r">${esc(t('thAmount'))}</th><th>${esc(t('thActions'))}</th></tr></thead><tbody>
+              ${r.expenses.map((e) => `<tr><td class="nowrap">${dt(e.createdAt)}</td><td>${esc(e.note || '—')}</td><td class="ta-r" style="color:var(--red)">${taka(e.amount)}</td><td><button class="btn btn-sm btn-danger" onclick="deleteExpense('${e.id}')">${esc(t('btnDelete'))}</button></td></tr>`).join('')}
             </tbody></table></div>`}
       </div>`;
 
@@ -1013,19 +1013,19 @@ async function renderSales() {
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
-              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th>${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
               <tbody>
                 ${sales.map((s) => `
                   <tr>
-                    <td>${dt(s.createdAt)}</td>
+                    <td class="nowrap">${dt(s.createdAt)}</td>
                     <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}</td>
-                    <td><strong>${taka(s.total)}</strong></td>
+                    <td class="ta-r"><strong>${taka(s.total)}</strong></td>
                     <td>${s.returned
                       ? '<span class="badge badge-red">' + esc(t('returnedBadge')) + '</span>'
                       : s.type === 'cash'
                         ? '<span class="badge ' + (s.paymentMethod && s.paymentMethod !== 'cash' ? 'badge-blue' : 'badge-green') + '">' + esc(s.paymentMethod && s.paymentMethod !== 'cash' ? t('method' + s.paymentMethod.charAt(0).toUpperCase() + s.paymentMethod.slice(1)) : t('cashBadge')) + '</span>'
                         : '<span class="badge badge-orange">' + esc(t('dueBadge', { name: s.customerName || '' })) + '</span>'}</td>
-                    <td style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
+                    <td class="ta-r" style="color:${s.profit >= 0 ? 'var(--green)' : 'var(--red)'}">${taka(s.profit)}</td>
                     <td>
                       <button class="btn btn-sm btn-ghost" onclick="printReceiptById('${s.id}')">${esc(t('reprintBtn'))}</button>
                       ${!s.returned ? `<button class="btn btn-sm btn-danger" onclick="returnSale('${s.id}')">${esc(t('returnBtn'))}</button>` : ''}
