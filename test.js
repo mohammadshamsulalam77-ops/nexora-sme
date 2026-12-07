@@ -1,0 +1,241 @@
+'use strict';
+
+const { spawn } = require('child_process');
+
+const BASE = 'http://127.0.0.1:3999';
+let token = null;
+
+async function api(method, path, body, useToken = true) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(useToken && token ? { Authorization: 'Bearer ' + token } : {})
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+function assert(cond, label) {
+  if (cond) console.log('✅', label);
+  else {
+    console.error('❌', label);
+    process.exitCode = 1;
+  }
+}
+
+async function run() {
+  const server = spawn('node', ['server.js'], {
+    env: { ...process.env, PORT: '3999', OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'nexora123' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  server.stderr.on('data', (d) => console.error('server stderr:', d.toString()));
+
+  await new Promise((r) => setTimeout(r, 800));
+
+  try {
+    // লগইন
+    let r = await api('POST', '/api/login', { username: 'owner', password: 'nexora123' }, false);
+    assert(r.status === 200, 'ওনার লগইন');
+    token = r.data.token;
+
+    r = await api('POST', '/api/login', { username: 'owner', password: 'ভুল' }, false);
+    assert(r.status === 401, 'ভুল পাসওয়ার্ডে প্রত্যাখ্যান');
+
+    // দোকান তৈরি
+    r = await api('POST', '/api/shops', {
+      name: 'রহমান স্টোর', phone: '01711111111', username: 'rahman', password: 'shop123'
+    });
+    assert(r.status === 200 && r.data.shop.active === true, 'নতুন দোকান তৈরি (অ্যাক্টিভ অবস্থায়)');
+    const shopId = r.data.shop.id;
+
+    r = await api('POST', '/api/shops', {
+      name: 'X', username: 'rahman', password: 'shop123'
+    });
+    assert(r.status === 400, 'ডুপ্লিকেট ইউজারনেম প্রত্যাখ্যান');
+
+    // দোকানের ইউজার লগইন
+    const ownerToken = token;
+    r = await api('POST', '/api/login', { username: 'rahman', password: 'shop123' }, false);
+    assert(r.status === 200, 'দোকান ইউজার লগইন');
+    token = r.data.token;
+
+    // প্রোডাক্ট
+    r = await api('POST', '/api/products', {
+      name: 'আতা চাল ১ কেজি', barcode: '8901234567890', buyPrice: 70, sellPrice: 85, stock: 50
+    });
+    assert(r.status === 200 && r.data.product.stock === 50, 'প্রোডাক্ট যোগ');
+    const riceId = r.data.product.id;
+
+    r = await api('POST', '/api/products', { name: 'চা', barcode: '8901234567890', buyPrice: 1, sellPrice: 2, stock: 1 });
+    assert(r.status === 400, 'ডুপ্লিকেট বারকোড প্রত্যাখ্যান');
+
+    r = await api('GET', '/api/products?barcode=8901234567890');
+    assert(r.status === 200 && r.data.products.length === 1, 'বারকোড দিয়ে প্রোডাক্ট খোঁজা');
+
+    // নগদ বিক্রি
+    r = await api('POST', '/api/sales', { items: [{ productId: riceId, qty: 5 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.total === 425 && r.data.sale.profit === 75, 'নগদ বিক্রি (৳৪২৫, লাভ ৳৭৫)');
+
+    // বাকি বিক্রি
+    r = await api('POST', '/api/sales', {
+      items: [{ productId: riceId, qty: 10 }], type: 'due',
+      customerName: 'করিম উদ্দিন', customerPhone: '01822222222'
+    });
+    assert(r.status === 200 && r.data.sale.total === 850 && r.data.sale.type === 'due', 'বাকি বিক্রি (৳৮৫০)');
+    const karimPhoneSale = r.data.sale;
+
+    // কাস্টমারে বাকি যুক্ত হয়েছে?
+    r = await api('GET', '/api/customers');
+    const karim = r.data.customers.find((c) => c.phone === '01822222222');
+    assert(karim && karim.due === 850, 'কাস্টমারের বাকি ৳৮৫০ দেখাচ্ছে');
+
+    // একই নাম্বারে আরেকবার বাকি — একই কাস্টমারে যোগ হবে
+    r = await api('POST', '/api/sales', {
+      items: [{ productId: riceId, qty: 2 }], type: 'due',
+      customerName: 'করিম উদ্দিন', customerPhone: '01822222222'
+    });
+    assert(r.status === 200, 'দ্বিতীয় বাকি বিক্রি');
+
+    // বাকি পরিশোধ — ৳১০২০ বাকি থেকে ৳৩০০ দিলে বাকি = ৳৭২০
+    r = await api('POST', '/api/customers/' + karim.id + '/payment', { amount: 300 });
+    assert(r.status === 200 && r.data.customer.due === 720, 'বাকি পরিশোধে বকেয়া কমে ৳৭২০ হয়েছে');
+
+    // স্টক কমেছে? ৫০ - ৫ - ১০ - ২ = ৩৩
+    r = await api('GET', '/api/products?barcode=8901234567890');
+    assert(r.data.products[0].stock === 33, 'বিক্রির পর স্টক কমে ৩৩ হয়েছে');
+
+    // স্টকের চেয়ে বেশি বিক্রি প্রত্যাখ্যান
+    r = await api('POST', '/api/sales', { items: [{ productId: riceId, qty: 999 }], type: 'cash' });
+    assert(r.status === 400, 'স্টকের চেয়ে বেশি বিক্রি প্রত্যাখ্যান');
+
+    // প্যাক/পিস (সিগারেট: ১ প্যাক = ২০ শলাকা) — ক্লায়েন্ট স্টক পিসে পাঠায় (৫ প্যাক × ২০ = ১০০)
+    r = await api('POST', '/api/products', {
+      name: 'সিগারেট', barcode: '8909999999999', buyPrice: 150, sellPrice: 160,
+      stock: 100, unit: 'শলাকা', packSize: 20
+    });
+    assert(
+      r.status === 200 && r.data.product.packSize === 20 && r.data.product.unit === 'শলাকা' && r.data.product.stock === 100,
+      'প্যাক প্রোডাক্ট (১ প্যাক = ২০ শলাকা, স্টক ১০০ শলাকা)'
+    );
+    const cigId = r.data.product.id;
+
+    // ২৫ শলাকা বিক্রি → স্টক ৭৫
+    r = await api('POST', '/api/sales', { items: [{ productId: cigId, qty: 25 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.total === 4000, '২৫ শলাকা বিক্রি (৳১৬ × ২৫ = ৳৪০০০)');
+
+    // ১ প্যাকেট বিক্রি (ক্লায়েন্ট ২০ শলাকা পাঠায়) → স্টক ৫৫
+    r = await api('POST', '/api/sales', { items: [{ productId: cigId, qty: 20 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.total === 3200, '১ প্যাকেট বিক্রি (৳১৬ × ২০ = ৳৩২০০)');
+
+    r = await api('GET', '/api/products?barcode=8909999999999');
+    assert(r.data.products[0].stock === 55, 'প্যাক বিক্রির পর স্টক ৫৫ শলাকা');
+
+    // ডিফল্ট: packSize ছাড়া প্রোডাক্ট → ১, ভুল packSize → ১
+    r = await api('POST', '/api/products', { name: 'চকলেট', sellPrice: 10, stock: 5, packSize: 0 });
+    assert(r.status === 200 && r.data.product.packSize === 1 && r.data.product.unit === 'পিস', 'ডিফল্ট প্যাক সাইজ ১, একক পিস');
+
+    // রিপোর্ট
+    r = await api('GET', '/api/reports');
+    assert(r.status === 200 && r.data.today.total === 8645, 'আজকের বিক্রির রিপোর্ট ৳৮৬৪৫ (প্যাক বিক্রি সহ)');
+    assert(r.data.today.cash === 7625 && r.data.today.due === 1020, 'নগদ ৳৭৬২৫, বাকি ৳১০২০');
+    assert(r.data.today.profit === 705, 'আজকের লাভ ৳৭০৫ (সিগারেট লাভ ৳৪৫০ সহ)');
+    assert(r.data.totalDue === 720, 'মোট পাওনা ৳৭২০');
+
+    // বিক্রির তালিকা
+    r = await api('GET', '/api/sales?range=today');
+    assert(r.status === 200 && r.data.sales.length === 5, 'বিক্রির তালিকায় ৫টি বিল');
+
+    // দোকানি ওনার API ব্যবহার করতে পারবে না
+    r = await api('GET', '/api/shops');
+    assert(r.status === 403, 'দোকান ইউজার ওনার API-তে ঢুকতে পারে না');
+
+    // ওনার: ডিঅ্যাক্টিভ → দোকান ইউজার ব্লক
+    token = ownerToken;
+    r = await api('POST', '/api/shops/' + shopId + '/toggle');
+    assert(r.status === 200 && r.data.shop.active === false, 'দোকান ডিঅ্যাক্টিভ');
+
+    const savedToken = token;
+    r = await api('POST', '/api/login', { username: 'rahman', password: 'shop123' }, false);
+    assert(r.status === 403, 'ডিঅ্যাক্টিভ দোকানের ইউজার লগইন করতে পারে না');
+    token = savedToken;
+
+    r = await api('POST', '/api/shops/' + shopId + '/toggle');
+    assert(r.status === 200 && r.data.shop.active === true, 'দোকান আবার অ্যাক্টিভ');
+
+    // মোবাইল স্ক্যান সেশন
+    token = await (async () => {
+      const l = await api('POST', '/api/login', { username: 'rahman', password: 'shop123' }, false);
+      return l.data.token;
+    })();
+
+    r = await api('POST', '/api/scan/session');
+    assert(r.status === 200 && r.data.token, 'মোবাইল স্ক্যান সেশন তৈরি');
+    const scanTok = r.data.token;
+
+    r = await fetch(BASE + '/api/scan/' + scanTok + '/info').then((x) => x.json());
+    assert(r.shopName === 'রহমান স্টোর', 'স্ক্যান সেশনে দোকানের নাম');
+
+    r = await fetch(BASE + '/api/scan/' + scanTok, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '8901234567890' })
+    }).then((x) => x.json());
+    assert(r.ok === true, 'মোবাইল থেকে বারকোড পাঠানো');
+
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(
+      r.data.codes.length === 1 && r.data.codes[0] === '8901234567890' && r.data.connected === true,
+      'ল্যাপটপে বারকোড পৌঁছেছে (কানেক্টেড)'
+    );
+
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(r.data.codes.length === 0, 'একবার পুল হওয়া কোড আবার আসে না');
+
+    r = await api('POST', '/api/scan/' + scanTok + '/close');
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(r.status === 404, 'বন্ধ করার পর সেশন নেই');
+
+    r = await api('GET', '/api/scan/ভুলটোকেন/pull');
+    assert(r.status === 404, 'ভুল টোকেনে সেশন নেই');
+
+    // ওনার সেশন বানাতে পারবে না (দোকান নেই)
+    token = ownerToken;
+    r = await api('POST', '/api/scan/session');
+    assert(r.status === 403, 'ওনার মোবাইল স্ক্যান সেশন খুলতে পারে না');
+
+    // মোবাইল স্ক্যানার পেজ
+    const scanPage = await fetch(BASE + '/scan.html');
+    const scanHtml = await scanPage.text();
+    assert(scanPage.status === 200 && scanHtml.includes('BarcodeDetector') && scanHtml.includes('ZXing'), 'মোবাইল স্ক্যানার পেজ লোড হয়');
+
+    // QR লাইব্রেরি
+    const qrLib = await fetch(BASE + '/js/vendor/qrcode.min.js');
+    assert(qrLib.status === 200, 'QR লাইব্রেরি লোড হয়');
+
+    // ওনার: ইউজারনেম/পাসওয়ার্ড পরিবর্তন
+    r = await api('POST', '/api/shops/' + shopId + '/credentials', {
+      username: 'rahman', password: 'newpass9'
+    });
+    assert(r.status === 200, 'ওনার পাসওয়ার্ড পরিবর্তন');
+
+    r = await api('POST', '/api/login', { username: 'rahman', password: 'newpass9' }, false);
+    assert(r.status === 200, 'নতুন পাসওয়ার্ডে লগইন হয়');
+
+    // স্ট্যাটিক ফাইল
+    const page = await fetch(BASE + '/');
+    const html = await page.text();
+    assert(page.status === 200 && html.includes('নেক্সোরা'), 'ফ্রন্টপেজ লোড হয়');
+
+    console.log('\nসব টেস্ট শেষ।');
+  } finally {
+    server.kill();
+  }
+}
+
+run().catch((err) => {
+  console.error('টেস্ট চলতে সমস্যা:', err);
+  process.exitCode = 1;
+});
