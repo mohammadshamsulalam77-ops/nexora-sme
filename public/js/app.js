@@ -537,6 +537,13 @@ async function renderPOS(keepCart = false) {
         <label style="margin-top:10px">${esc(t('custSearchLabel'))}</label>
         <input id="cust-search" placeholder="${esc(t('custSearchPh'))}" autocomplete="off" />
         <div class="search-results" id="cust-results"></div>
+        <div id="cust-new" class="hidden">
+          <label>${esc(t('custNewTitle'))}</label>
+          <input id="cust-new-name" placeholder="${esc(t('customerNamePh'))}" />
+          <label style="margin-top:8px">${esc(t('customerPhoneLabel'))}</label>
+          <input id="cust-new-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
+          <div class="form-actions"><button type="button" class="btn btn-blue btn-block" id="cust-new-btn">${esc(t('custNewBtn'))}</button></div>
+        </div>
         <div id="cust-selected" class="hidden"></div>
         <div class="sale-type">
           <button type="button" id="type-cash" class="active-cash">${esc(t('cashSale'))}</button>
@@ -552,21 +559,8 @@ async function renderPOS(keepCart = false) {
             <option value="bank">${esc(t('methodBank'))}</option>
           </select>
         </div>
-        <div id="due-fields" class="hidden">
-          <label>${esc(t('customerNameLabel'))} *</label>
-          <input id="due-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
-          <datalist id="customer-list">
-            ${customers.map((c) => `<option value="${esc(c.name)}">${esc(c.phone || '')}</option>`).join('')}
-          </datalist>
-          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
-          <input id="due-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
-        </div>
         <div id="emi-fields" class="hidden">
-          <label>${esc(t('customerNameLabel'))} *</label>
-          <input id="emi-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
-          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
-          <input id="emi-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
-          <label style="margin-top:10px">${esc(t('emiDownLabel'))}</label>
+          <label>${esc(t('emiDownLabel'))}</label>
           <input id="emi-down" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('emiDownPh'))}" />
           <label style="margin-top:10px">${esc(t('emiMonthsLabel'))} *</label>
           <input id="emi-months" type="number" min="1" max="36" step="1" dir="ltr" placeholder="${esc(t('emiMonthsPh'))}" />
@@ -592,6 +586,7 @@ async function renderPOS(keepCart = false) {
   $('#scan-btn').addEventListener('click', openScanner);
   $('#pos-search').addEventListener('input', () => renderSearchResults());
   $('#cust-search').addEventListener('input', () => renderCustResults());
+  $('#cust-new-btn').addEventListener('click', createAndPickCustomer);
   $('#type-cash').addEventListener('click', () => setSaleType('cash'));
   $('#type-due').addEventListener('click', () => setSaleType('due'));
   $('#type-emi').addEventListener('click', () => setSaleType('emi'));
@@ -607,18 +602,9 @@ function setSaleType(type) {
   $('#type-cash').className = type === 'cash' ? 'active-cash' : '';
   $('#type-due').className = type === 'due' ? 'active-due' : '';
   $('#type-emi').className = type === 'emi' ? 'active-emi' : '';
-  $('#due-fields').classList.toggle('hidden', type !== 'due');
   $('#emi-fields').classList.toggle('hidden', type !== 'emi');
   const mf = $('#method-fields');
   if (mf) mf.classList.toggle('hidden', type !== 'cash' && type !== 'emi');
-  if (selectedCustomer && (type === 'due' || type === 'emi')) fillCustomerFields();
-}
-
-function fillCustomerFields() {
-  const nameEl = saleType === 'emi' ? $('#emi-name') : $('#due-name');
-  const phoneEl = saleType === 'emi' ? $('#emi-phone') : $('#due-phone');
-  if (nameEl) nameEl.value = selectedCustomer.name;
-  if (phoneEl) phoneEl.value = selectedCustomer.phone || '';
 }
 
 function renderCustResults() {
@@ -636,12 +622,23 @@ function renderCustResults() {
         )
         .slice(0, 8)
     : [];
+  const newBox = $('#cust-new');
   if (list.length === 0) {
     box.innerHTML = q
       ? '<p style="padding:8px;color:var(--muted)">' + esc(t('custNoMatch')) + '</p>'
       : '';
+    if (newBox) {
+      if (q.length >= 2) {
+        newBox.classList.remove('hidden');
+        const nameEl = $('#cust-new-name');
+        if (nameEl && !nameEl.value && !/^[0-9+\-\s]+$/.test(q)) nameEl.value = ($('#cust-search').value || '').trim();
+      } else {
+        newBox.classList.add('hidden');
+      }
+    }
     return;
   }
+  if (newBox) newBox.classList.add('hidden');
   box.innerHTML = list
     .map(
       (c) => `<div class="search-result-row" onclick="selectCustomer('${c.id}')">
@@ -662,8 +659,29 @@ window.selectCustomer = (id) => {
   $('#cust-search').value = '';
   renderCustResults();
   renderCustSelected();
-  if (saleType === 'due' || saleType === 'emi') fillCustomerFields();
 };
+
+async function createAndPickCustomer() {
+  const name = ($('#cust-new-name').value || '').trim();
+  if (!name) return toast(t('err.NEED_DUE_CUSTOMER'), true);
+  try {
+    const { customer } = await api('/api/customers', {
+      method: 'POST',
+      body: { name, phone: ($('#cust-new-phone').value || '').trim() }
+    });
+    customers.unshift(customer);
+    selectedCustomer = customer;
+    $('#cust-search').value = '';
+    $('#cust-new-name').value = '';
+    $('#cust-new-phone').value = '';
+    $('#cust-new').classList.add('hidden');
+    renderCustResults();
+    renderCustSelected();
+    toast(t('customerAddedMemToast', { mem: customer.membership || '' }));
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
 
 window.clearCustomer = () => {
   selectedCustomer = null;
@@ -821,26 +839,18 @@ async function submitSale() {
       if (c.imei) it.imei = c.imei;
       return it;
     }),
-    customerId: selectedCustomer ? selectedCustomer.id : undefined,
-    type: saleType,
-    customerName:
-      saleType === 'due'
-        ? $('#due-name').value.trim()
-        : saleType === 'emi'
-          ? $('#emi-name').value.trim()
-          : '',
-    customerPhone:
-      saleType === 'due'
-        ? $('#due-phone').value.trim()
-        : saleType === 'emi'
-          ? $('#emi-phone').value.trim()
-          : ''
+    type: saleType
   };
+  if (selectedCustomer) {
+    body.customerId = selectedCustomer.id;
+    body.customerName = selectedCustomer.name;
+    body.customerPhone = selectedCustomer.phone || '';
+  }
   if (saleType === 'cash' || saleType === 'emi') {
     const mEl = $('#pay-method');
     body.paymentMethod = mEl && ['bkash', 'nagad', 'bank'].includes(mEl.value) ? mEl.value : 'cash';
   }
-  if ((saleType === 'due' || saleType === 'emi') && !body.customerName) {
+  if ((saleType === 'due' || saleType === 'emi') && !body.customerId && !body.customerName) {
     return toast(t('err.NEED_DUE_CUSTOMER'), true);
   }
   if (saleType === 'emi') {

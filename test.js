@@ -511,6 +511,14 @@ async function run() {
     assert(r.status === 200 && r.data.sale.items[0].warrantyMonths === 12 && !r.data.sale.items[0].imei,
       'সাধারণ বিক্রিতেও ওয়ারেন্টি থাকে, IMEI ছাড়া থাকে');
 
+    // সব সেলে কাস্টমার: ক্যাশ সেলেও customerId দিলে কাস্টমার/মেম্বরশিপ যায়, বাকি বাড়ে না
+    r = await api('POST', '/api/sales', { items: [{ productId: wProdId, qty: 1 }], type: 'cash', customerId: wCust.id });
+    assert(r.status === 200 && r.data.sale.type === 'cash' && r.data.sale.customerId === wCust.id && r.data.sale.membership === wCust.membership,
+      'ক্যাশ সেলেও কাস্টমার নাম/মেম্বরশিপ সহ বিক্রি হয়');
+    r = await api('GET', '/api/customers');
+    const wAfter = r.data.customers.find((c) => c.id === wCust.id);
+    assert(wAfter && wAfter.due === 10000, 'ক্যাশ সেলে কাস্টমারের বাকি অপরিবর্তিত থাকে');
+
     token = shopToken;
 
     // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
@@ -543,6 +551,8 @@ async function run() {
     assert(appTxt.includes('renderSellers') && appTxt.includes('sellerStats'), 'সেলার পেজ ও রিপোর্ট কোডে আছে (app)');
     assert(appTxt.includes('custSearchLabel') && appTxt.includes('cartImei') && appTxt.includes('deviceHistoryTitle'),
       'POS কাস্টমার সার্চ ও ওয়ারেন্টি কোডে আছে (app)');
+    assert(appTxt.includes('custNewBtn') && appTxt.includes('createAndPickCustomer') && !appTxt.includes('due-name'),
+      'সব সেলে কাস্টমার সার্চ + না পেলে নতুন কাস্টমার ফর্ম কোডে আছে');
     assert(i18nTxt.includes('warrantyUntil') && i18nTxt.includes('deviceHistoryTitle'), 'ওয়ারেন্টি ভাষা কী আছে');
     const rcptW = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(rcptW.includes('rcptImei') && rcptW.includes('warrantyBadge'), 'রিসিটে IMEI/ওয়ারেন্টি কোডে আছে');
