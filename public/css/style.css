@@ -447,3 +447,78 @@ tr:hover td { background: #fafcff; }
 
 .section-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
 .section-row h2 { margin-bottom: 0; }
+
+/* ---------- মোবাইল রেসপন্সিভ ---------- */
+@media (max-width: 900px) {
+  main { padding: 14px; }
+  .pos-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  body { font-size: 15px; -webkit-text-size-adjust: 100%; }
+
+  /* টপবার: প্রথম সারিতে লোগো+ভাষা+লগআউট, নিচে আলাদা স্ক্রলেবল মেনু */
+  .topbar { padding: 8px 12px; gap: 10px; }
+  .topbar-logo { width: 32px; height: 32px; }
+  .topbar-title { font-size: 15px; }
+  .topnav {
+    order: 5;
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .topnav::-webkit-scrollbar { display: none; }
+  .topnav button { flex: 0 0 auto; padding: 9px 15px; font-size: 14px; white-space: nowrap; }
+  .topbar-user { margin-left: auto; gap: 8px; }
+  #topbar-username { display: none; }
+
+  main { padding: 12px; }
+  .card { padding: 14px; margin-bottom: 14px; border-radius: 10px; }
+  .card h2 { font-size: 17px; }
+  .section-row h2 { font-size: 17px; }
+
+  .stats-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat-card { padding: 12px 14px; }
+  .stat-value { font-size: 18px; }
+
+  /* iOS-এ ফোকাসে জুম এড়াতে ইনপুটে 16px */
+  input, select { font-size: 16px; padding: 11px 12px; }
+  .btn { padding: 12px 18px; font-size: 15.5px; min-height: 46px; }
+  .btn-sm { padding: 8px 14px; min-height: 38px; font-size: 13.5px; }
+  .form-actions .btn { flex: 1 1 45%; }
+  .sale-type button { padding: 13px; font-size: 15.5px; }
+
+  table { font-size: 13.5px; }
+  th, td { padding: 9px 10px; }
+
+  /* মোডাল নিচ থেকে উঠে আসে, প্রায় পুরো স্ক্রিন */
+  .modal { padding: 10px; padding-top: 40px; align-items: flex-end; }
+  .modal-card { padding: 16px; max-height: 92vh; border-radius: 16px 16px 0 0; }
+
+  #qr-holder img { width: 170px; height: 170px; border-width: 4px; }
+  #scan-video { aspect-ratio: 3 / 4; }
+
+  .cart-item { flex-wrap: wrap; }
+  .cart-item-name { flex-basis: 100%; }
+  .cart-item input { width: 72px; }
+  .cart-total { font-size: 17px; }
+
+  .barcode-box { flex-wrap: nowrap; }
+  .barcode-box .btn { flex: 0 0 auto; padding: 10px 14px; }
+
+  .link-box code { font-size: 12.5px; padding: 9px 10px; }
+  .share-text { font-size: 12.5px; }
+
+  .login-card { padding: 28px 20px 18px; }
+  .login-card h1 { font-size: 22px; }
+
+  .footer { font-size: 12px; gap: 8px; padding: 14px 10px; flex-direction: column; }
+}
+
+/* ছোট ফোনে স্ট্যাট কার্ড ১ কলাম */
+@media (max-width: 360px) {
+  .stats-grid { grid-template-columns: 1fr; }
+}
