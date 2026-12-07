@@ -319,40 +319,54 @@ async function renderDashboard() {
     const r = await api('/api/reports');
     main.innerHTML = `
       <div class="stats-grid">
-        <div class="stat-card">
+        <div class="stat-card sc-orange">
+          <div class="stat-icon">🛒</div>
           <div class="stat-label">${esc(t('todaySales'))}</div>
           <div class="stat-value">${taka(r.today.total)}</div>
-          <div class="stat-label">${fmt(r.today.count)}</div>
+          <div class="stat-sub">${fmt(r.today.count)}</div>
         </div>
-        <div class="stat-card green">
+        <div class="stat-card sc-green">
+          <div class="stat-icon">💰</div>
           <div class="stat-label">${esc(t('todayProfit'))}</div>
           <div class="stat-value ${r.today.profit >= 0 ? 'good' : 'bad'}">${taka(r.today.profit)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-blue">
+          <div class="stat-icon">💵</div>
           <div class="stat-label">${esc(t('todayCash'))}</div>
           <div class="stat-value">${taka(r.today.cash)}</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card sc-purple">
+          <div class="stat-icon">🧾</div>
           <div class="stat-label">${esc(t('todayDueSale'))}</div>
           <div class="stat-value">${taka(r.today.due)}</div>
         </div>
-        <div class="stat-card red">
+        <div class="stat-card sc-pink">
+          <div class="stat-icon">📕</div>
           <div class="stat-label">${esc(t('totalDue'))}</div>
-          <div class="stat-value">${taka(r.totalDue)}</div>
+          <div class="stat-value bad">${taka(r.totalDue)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-blue">
+          <div class="stat-icon">📅</div>
           <div class="stat-label">${esc(t('monthSales'))}</div>
           <div class="stat-value">${taka(r.month.total)}</div>
         </div>
-        <div class="stat-card green">
+        <div class="stat-card sc-green">
+          <div class="stat-icon">📈</div>
           <div class="stat-label">${esc(t('monthProfit'))}</div>
           <div class="stat-value ${r.month.profit >= 0 ? 'good' : 'bad'}">${taka(r.month.profit)}</div>
         </div>
-        <div class="stat-card blue">
+        <div class="stat-card sc-orange">
+          <div class="stat-icon">📦</div>
           <div class="stat-label">${esc(t('stockValue'))}</div>
           <div class="stat-value">${taka(r.stockValue)}</div>
-          <div class="stat-label">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
+          <div class="stat-sub">${esc(t('countSummary', { p: fmt(r.productCount), c: fmt(r.customerCount) }))}</div>
         </div>
+      </div>
+
+      <div class="quick-actions">
+        <button class="qa-tile qa-purple" onclick="navigate('pos')"><span class="qa-icon">🧾</span>${esc(t('qaNewSale'))}</button>
+        <button class="qa-tile qa-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
+        <button class="qa-tile qa-blue" onclick="navigate('customers')"><span class="qa-icon">👥</span>${esc(t('qaDueBook'))}</button>
       </div>
 
       <div class="card">
