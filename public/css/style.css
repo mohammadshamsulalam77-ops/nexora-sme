@@ -652,15 +652,17 @@ tr:hover td { background: #fafcff; }
     font-size: 12px;
     line-height: 1.45;
   }
-  #print-area .rc-shop { text-align: center; font-size: 16px; font-weight: 800; }
+  #print-area .rc-shop { text-align: center; font-size: 17px; font-weight: 800; letter-spacing: 0.3px; }
   #print-area .rc-center { text-align: center; }
   #print-area .rc-sub { font-size: 10.5px; color: #000; }
   #print-area .rc-hr { border-top: 1px dashed #000; margin: 4px 0; }
+  #print-area .rc-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; }
   #print-area .rc-items { width: 100%; border-collapse: collapse; }
   #print-area .rc-items td { padding: 1.5px 0; vertical-align: top; }
   #print-area .rc-items td:last-child { text-align: right; white-space: nowrap; }
   #print-area .rc-r { text-align: right; white-space: nowrap; }
-  #print-area .rc-total { display: flex; justify-content: space-between; font-size: 14px; font-weight: 800; }
+  #print-area .rc-total { display: flex; justify-content: space-between; font-size: 15px; font-weight: 800; margin: 2px 0; }
+  #print-area .rc-pay { display: flex; justify-content: space-between; font-weight: 700; margin: 2px 0; }
   #print-area .rc-due { color: #000; font-weight: 700; }
   #print-area .rc-cash { font-weight: 700; }
 }
