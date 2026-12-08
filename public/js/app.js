@@ -635,7 +635,7 @@ async function renderPOS(keepCart = false) {
       e.target.focus();
     }
   });
-  $('#scan-btn').addEventListener('click', openScanner);
+  $('#scan-btn').addEventListener('click', () => openScanner());
   $('#pos-search').addEventListener('input', () => renderSearchResults());
   $('#cust-search').addEventListener('input', () => renderCustResults());
   $('#cust-new-btn').addEventListener('click', createAndPickCustomer);
