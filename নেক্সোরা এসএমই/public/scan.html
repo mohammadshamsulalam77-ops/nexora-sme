@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>নেক্সোরা এসএমই — মোবাইল বারকোড স্ক্যানার</title>
+  <link rel="icon" href="/img/logo.jpg" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    body { background: var(--blue-900); }
+    .phone-wrap { max-width: 520px; margin: 0 auto; padding: 18px 14px 40px; }
+    .phone-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .phone-head img { width: 40px; height: 40px; border-radius: 8px; }
+    .phone-head h1 { font-size: 19px; color: #fff; }
+    .phone-shop { color: #b8c7e8; font-size: 14px; margin-bottom: 12px; }
+    .phone-card { background: var(--white); border-radius: 14px; padding: 16px; margin-top: 14px; }
+    #p-list { list-style: none; }
+    #p-list li {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px;
+    }
+    #p-list li:last-child { border-bottom: none; }
+    #p-list code { direction: ltr; color: var(--blue-700); font-size: 13px; }
+    .p-empty { color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="phone-wrap">
+    <div class="phone-head">
+      <img src="/img/logo.jpg" alt="লোগো" />
+      <h1 id="p-title">বারকোড স্ক্যানার</h1>
+    </div>
+    <p class="phone-shop" id="p-shop"></p>
+    <div class="lang-toggle on-dark" id="lang-p"></div>
+    <div class="phone-card">
+      <video id="p-video" playsinline muted style="width:100%;border-radius:10px;background:#000;aspect-ratio:4/3;object-fit:cover"></video>
+      <p id="p-status" class="scan-status">লোড হচ্ছে…</p>
+      <p class="scan-hint" id="p-hint"></p>
+      <button id="p-cam-btn" type="button" class="btn btn-primary" style="width:100%;margin-top:10px"></button>
+    </div>
+    <div class="phone-card">
+      <h3 id="p-history-title">স্ক্যান হয়েছে</h3>
+      <ul id="p-list"></ul>
+      <p class="p-empty" id="p-empty"></p>
+    </div>
+  </div>
+
+  <script src="/js/vendor/zxing.min.js"></script>
+  <script>
+    'use strict';
+
+    const DICT = {
+      bn: {
+        pTitle: 'বারকোড স্ক্যানার',
+        pAim: 'ক্যামেরায় বারকোড ধরুন — প্রতিটি স্ক্যান কম্পিউটারে পাঠানো হবে',
+        pUnsupported: 'এই ব্রাউজারে স্ক্যানিং সাপোর্ট নেই। Android-এর Chrome ব্রাউজারে খুলুন।',
+        pCamFail: 'ক্যামেরা চালু করা যায়নি: {msg}',
+        pFound: 'পাঠানো হয়েছে: {code}',
+        pAgain: 'পরের বারকোড স্ক্যান করুন…',
+        pHistory: 'স্ক্যান হয়েছে',
+        pEmpty: 'এখনো কিছু স্ক্যান করা হয়নি।',
+        pGone: 'সেশনের মেয়াদ শেষ — কম্পিউটার থেকে আবার মোবাইল স্ক্যান চালু করুন।',
+        pLoading: 'লোড হচ্ছে…',
+        pStop: '⏹ ক্যামেরা বন্ধ করুন',
+        pStart: '▶ ক্যামেরা চালু করুন',
+        pStopped: 'ক্যামেরা বন্ধ',
+        pTime: 'সময়'
+      },
+      en: {
+        pTitle: 'Barcode Scanner',
+        pAim: 'Point the camera at a barcode — each scan is sent to the computer',
+        pUnsupported: 'Scanning is not supported in this browser. Open in Chrome on Android.',
+        pCamFail: 'Could not start camera: {msg}',
+        pFound: 'Sent: {code}',
+        pAgain: 'Scan the next barcode…',
+        pHistory: 'Scanned',
+        pEmpty: 'Nothing scanned yet.',
+        pGone: 'Session expired — start the phone scanner again from the computer.',
+        pLoading: 'Loading…',
+        pStop: '⏹ Stop camera',
+        pStart: '▶ Start camera',
+        pStopped: 'Camera stopped',
+        pTime: 'Time'
+      }
+    };
+
+    let lang = localStorage.getItem('nexora_lang') || 'bn';
+
+    const $ = (sel) => document.querySelector(sel);
+
+    function t(key, params) {
+      let text = (DICT[lang] && DICT[lang][key]) || DICT.bn[key] || key;
+      if (params) for (const [k, v] of Object.entries(params)) text = text.split('{' + k + '}').join(v);
+      return text;
+    }
+
+    function renderToggle() {
+      const box = $('#lang-p');
+      box.innerHTML = '';
+      for (const [code, label] of [['bn', 'বাংলা'], ['en', 'English']]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.classList.toggle('active', lang === code);
+        btn.addEventListener('click', () => {
+          lang = code;
+          localStorage.setItem('nexora_lang', lang);
+          applyStatic();
+          renderToggle();
+        });
+        box.appendChild(btn);
+      }
+    }
+
+    function applyStatic() {
+      $('#p-title').textContent = t('pTitle');
+      $('#p-history-title').textContent = t('pHistory');
+      $('#p-empty').textContent = t('pEmpty');
+      $('#p-hint').textContent = t('pAim');
+      updateCamBtn();
+      document.documentElement.lang = lang;
+    }
+
+    const token = new URLSearchParams(location.search).get('t') || '';
+    let loop = false;
+    let stream = null;
+    let detectorTimer = null;
+    let zxingControls = null;
+    let heldCode = '';
+
+    function setStatus(msg) { $('#p-status').textContent = msg; }
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.frequency.value = 1000; gain.gain.value = 0.1;
+        osc.start(); osc.stop(ctx.currentTime + 0.12);
+      } catch (err) {}
+    }
+
+    const fmtTime = () => new Date().toLocaleTimeString(lang === 'bn' ? 'bn-BD' : 'en-GB', { timeStyle: 'short' });
+
+    function addToList(code) {
+      const empty = $('#p-empty');
+      if (empty) empty.remove();
+      const li = document.createElement('li');
+      li.innerHTML = '<code>' + code.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) + '</code><small>' + fmtTime() + '</small>';
+      $('#p-list').prepend(li);
+    }
+
+    async function pushCode(code) {
+      beep();
+      if (navigator.vibrate) navigator.vibrate(80);
+      try {
+        const r = await fetch('/api/scan/' + token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        if (r.ok) {
+          setStatus(t('pFound', { code }));
+          addToList(code);
+          setTimeout(() => { if (loop) setStatus(t('pAgain')); }, 1000);
+        }
+      } catch (err) { /* নেটওয়ার্ক এলিম-এ পরের স্ক্যানে আবার চেষ্টা হবে */ }
+    }
+
+    async function tick(video, detector) {
+      if (!loop) return;
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length > 0) {
+          if (codes[0].rawValue !== heldCode) {
+            heldCode = codes[0].rawValue;
+            await pushCode(heldCode);
+          }
+        } else {
+          heldCode = '';
+        }
+      } catch (err) {}
+      detectorTimer = setTimeout(() => tick(video, detector), 300);
+    }
+
+    async function startCamera() {
+      const video = $('#p-video');
+      try {
+        if ('BarcodeDetector' in window) {
+          const detector = new window.BarcodeDetector();
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          video.srcObject = stream;
+          await video.play();
+          loop = true;
+          setStatus(t('pAim'));
+          tick(video, detector);
+        } else if (window.ZXing) {
+          const reader = new window.ZXing.BrowserMultiFormatReader();
+          zxingControls = await reader.decodeFromVideoDevice(null, video, (result) => {
+            if (!loop) return;
+            const code = result ? result.getText() : '';
+            if (!code) heldCode = '';
+            else if (code !== heldCode) { heldCode = code; pushCode(code); }
+          });
+          loop = true;
+          setStatus(t('pAim'));
+        } else {
+          setStatus(t('pUnsupported'));
+        }
+      } catch (err) {
+        setStatus(t('pCamFail', { msg: err.message }));
+      }
+    }
+
+    function stopAll() {
+      loop = false;
+      if (detectorTimer) { clearTimeout(detectorTimer); detectorTimer = null; }
+      if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
+      if (zxingControls) { try { zxingControls.stop(); } catch (err) {} zxingControls = null; }
+    }
+
+    function camRunning() {
+      return !!(stream || zxingControls);
+    }
+
+    function updateCamBtn() {
+      const btn = $('#p-cam-btn');
+      if (btn) btn.textContent = camRunning() ? t('pStop') : t('pStart');
+    }
+
+    function toggleCam() {
+      if (camRunning()) {
+        stopAll();
+        setStatus(t('pStopped'));
+        updateCamBtn();
+      } else {
+        startCamera().then(updateCamBtn).catch(() => updateCamBtn());
+      }
+    }
+
+    window.addEventListener('pagehide', stopAll);
+    window.addEventListener('beforeunload', stopAll);
+
+    (async () => {
+      applyStatic();
+      renderToggle();
+      setStatus(t('pLoading'));
+      try {
+        const r = await fetch('/api/scan/' + encodeURIComponent(token) + '/info');
+        if (!r.ok) { setStatus(t('pGone')); return; }
+        const d = await r.json();
+        $('#p-shop').textContent = d.shopName;
+      } catch (err) {
+        setStatus(t('pGone'));
+        return;
+      }
+      startCamera();
+    })();
+  </script>
+</body>
+</html>
