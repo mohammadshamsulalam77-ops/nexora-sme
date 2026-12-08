@@ -36,6 +36,7 @@
       <video id="p-video" playsinline muted style="width:100%;border-radius:10px;background:#000;aspect-ratio:4/3;object-fit:cover"></video>
       <p id="p-status" class="scan-status">লোড হচ্ছে…</p>
       <p class="scan-hint" id="p-hint"></p>
+      <button id="p-cam-btn" type="button" class="btn btn-primary" style="width:100%;margin-top:10px"></button>
     </div>
     <div class="phone-card">
       <h3 id="p-history-title">স্ক্যান হয়েছে</h3>
@@ -60,6 +61,9 @@
         pEmpty: 'এখনো কিছু স্ক্যান করা হয়নি।',
         pGone: 'সেশনের মেয়াদ শেষ — কম্পিউটার থেকে আবার মোবাইল স্ক্যান চালু করুন।',
         pLoading: 'লোড হচ্ছে…',
+        pStop: '⏹ ক্যামেরা বন্ধ করুন',
+        pStart: '▶ ক্যামেরা চালু করুন',
+        pStopped: 'ক্যামেরা বন্ধ',
         pTime: 'সময়'
       },
       en: {
@@ -73,6 +77,9 @@
         pEmpty: 'Nothing scanned yet.',
         pGone: 'Session expired — start the phone scanner again from the computer.',
         pLoading: 'Loading…',
+        pStop: '⏹ Stop camera',
+        pStart: '▶ Start camera',
+        pStopped: 'Camera stopped',
         pTime: 'Time'
       }
     };
@@ -110,6 +117,7 @@
       $('#p-history-title').textContent = t('pHistory');
       $('#p-empty').textContent = t('pEmpty');
       $('#p-hint').textContent = t('pAim');
+      updateCamBtn();
       document.documentElement.lang = lang;
     }
 
@@ -204,6 +212,25 @@
       if (detectorTimer) { clearTimeout(detectorTimer); detectorTimer = null; }
       if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
       if (zxingControls) { try { zxingControls.stop(); } catch (err) {} zxingControls = null; }
+    }
+
+    function camRunning() {
+      return !!(stream || zxingControls);
+    }
+
+    function updateCamBtn() {
+      const btn = $('#p-cam-btn');
+      if (btn) btn.textContent = camRunning() ? t('pStop') : t('pStart');
+    }
+
+    function toggleCam() {
+      if (camRunning()) {
+        stopAll();
+        setStatus(t('pStopped'));
+        updateCamBtn();
+      } else {
+        startCamera().then(updateCamBtn).catch(() => updateCamBtn());
+      }
     }
 
     window.addEventListener('pagehide', stopAll);

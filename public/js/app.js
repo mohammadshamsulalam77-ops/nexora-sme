@@ -1871,6 +1871,7 @@ async function startMobileScan() {
       if (!mobileScan) return;
       try {
         const r = await api('/api/scan/' + token + '/pull');
+        mobileScan.failures = 0;
         if (r.connected && !mobileScan.connected) {
           mobileScan.connected = true;
           $('#mobile-scan-status').textContent = t('mobileScanConnected');
@@ -1888,7 +1889,10 @@ async function startMobileScan() {
           }
         }
       } catch (err) {
-        stopMobileScan();
+        if (mobileScan) {
+          mobileScan.failures = (mobileScan.failures || 0) + 1;
+          if (mobileScan.failures >= 3) stopMobileScan();
+        }
       }
     }, 1200);
     return true;
