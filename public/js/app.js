@@ -1689,11 +1689,12 @@ async function renderSales() {
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
-              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thReceiptNo'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
               <tbody>
                 ${sales.map((s) => `
                   <tr>
                     <td class="nowrap">${dt(s.createdAt)}</td>
+                    <td class="nowrap"><span dir="ltr" style="color:var(--blue-700)">${esc(s.receiptNo || '#' + String(s.id).slice(0, 6).toUpperCase())}</span></td>
                     <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}
                       ${s.sellerName ? `<br /><small style="color:var(--muted)">👤 ${esc(s.sellerName)}${s.sellerCode ? ' <span dir="ltr">(' + esc(s.sellerCode) + ')</span>' : ''}</small>` : ''}
                       ${s.branchName ? `<br /><small style="color:var(--muted)">🏪 ${esc(s.branchName)}</small>` : ''}

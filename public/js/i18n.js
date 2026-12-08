@@ -79,6 +79,7 @@ const I18N = {
     btFail: 'প্রিন্ট হয়নি: {msg}',
     btNoPrinter: 'প্রিন্টার পাওয়া যায়নি — প্রিন্টারের ব্লুটুথ অন আছে কিনা দেখুন',
     rcptNo: 'রসিদ নং',
+    rcptSeller: 'সেলস পার্সন',
     rcptTotal: 'মোট',
     rcptCash: 'নগদ বিক্রি',
     rcptDue: 'বাকি',
@@ -267,6 +268,7 @@ const I18N = {
     thStock: 'স্টক',
     thCustomer: 'কাস্টমার',
     thTime: 'সময়',
+    thReceiptNo: 'রিসিট নং',
 
     newSaleTitle: '🛒 নতুন বিক্রি',
     barcodePh: 'বারকোড স্ক্যান করুন বা লিখুন (Enter)',
@@ -494,6 +496,7 @@ const I18N = {
     btFail: 'Print failed: {msg}',
     btNoPrinter: 'Printer not found — make sure its Bluetooth is on',
     rcptNo: 'Receipt no',
+    rcptSeller: 'Sales person',
     rcptTotal: 'Total',
     rcptCash: 'Cash sale',
     rcptDue: 'Due',
@@ -682,6 +685,7 @@ const I18N = {
     thStock: 'Stock',
     thCustomer: 'Customer',
     thTime: 'Time',
+    thReceiptNo: 'Receipt no',
 
     newSaleTitle: '🛒 New Sale',
     barcodePh: 'Scan or type barcode (Enter)',

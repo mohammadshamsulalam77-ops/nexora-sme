@@ -84,6 +84,7 @@ async function run() {
     // নগদ বিক্রি
     r = await api('POST', '/api/sales', { items: [{ productId: riceId, qty: 5 }], type: 'cash' });
     assert(r.status === 200 && r.data.sale.total === 425 && r.data.sale.profit === 75, 'নগদ বিক্রি (৳৪২৫, লাভ ৳৭৫)');
+    assert(/^INV-\d{6}$/.test(r.data.sale.receiptNo), 'সেলে রিসিট নম্বর (INV-xxxxxx)');
 
     // বাকি বিক্রি
     r = await api('POST', '/api/sales', {
@@ -592,6 +593,12 @@ async function run() {
 
     assert(appTxt.includes("t('custNoneHint')") && i18nFull.includes('custNoneHint'),
       'ক্যাশ সেলেও কাস্টমার-অপশনের স্পষ্ট নির্দেশক আছে (bn/en)');
+
+    assert(serverSrc.includes("receiptNo: 'INV-'"), 'সার্ভারে রিসিট নম্বর তৈরি হয়');
+    const rcptSrc = await (await fetch(BASE + '/js/receipt.js')).text();
+    assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
+    assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
+    assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
 
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;

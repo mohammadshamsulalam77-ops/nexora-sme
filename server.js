@@ -918,8 +918,10 @@ route('POST', '/api/sales', async (req, res) => {
   if (saleType === 'emi' && emiDown > total) {
     return send(res, 400, { error: 'BAD_DOWN' });
   }
+  shop.receiptSeq = (shop.receiptSeq || 0) + 1;
   const sale = {
     id: crypto.randomUUID(),
+    receiptNo: 'INV-' + String(shop.receiptSeq).padStart(6, '0'),
     shopId: user.shopId,
     items: saleItems,
     total,

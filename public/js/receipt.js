@@ -61,7 +61,7 @@ function drawReceiptCanvas(sale, W) {
   if (shop.phone) add('☎ ' + shop.phone, fSmall, { align: 'c', gap: 2 });
   dash();
   addTwo(
-    (typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.id || '').slice(0, 8).toUpperCase(),
+    (typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.receiptNo || String(sale.id || '').slice(0, 8).toUpperCase()),
     (typeof dfull === 'function' ? dfull(sale.createdAt) : new Date(sale.createdAt).toLocaleDateString()) + ' ' + receiptTime(sale.createdAt),
     fSmall
   );
@@ -125,6 +125,9 @@ function drawReceiptCanvas(sale, W) {
       fSmall,
       { align: 'c', gap: 2 }
     );
+  }
+  if (sale.sellerName) {
+    add((typeof t === 'function' ? t('rcptSeller') : 'Sales person') + ': ' + sale.sellerName, fSmall, { gap: 1 });
   }
   dash(6);
   add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
