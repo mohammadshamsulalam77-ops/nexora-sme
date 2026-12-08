@@ -583,6 +583,9 @@ async function run() {
     assert(scanHtml.includes('p-cam-btn') && scanHtml.includes('toggleCam') && scanHtml.includes('pStop') && scanHtml.includes('pStart'),
       'ফোন স্ক্যানার পেজে ক্যামেরা স্টার্ট/স্টপ বাটন আছে');
 
+    assert(appTxt.includes("click', () => openScanner())"), 'POS স্ক্যান বাটনে ক্লিক-ইভেন্ট কলব্যাক হিসেবে যায় না');
+    assert(html.includes('data-i18n="logoutBtn"') && i18nFull.includes('logoutBtn'), 'লগআউট বাটন ভাষা-টগলে বদলায়');
+
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
     r = await api('POST', '/api/shops', {
