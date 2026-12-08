@@ -590,6 +590,9 @@ async function run() {
       'ফোন স্ক্যানারে ধরে রাখলে একবারই স্ক্যান হয় (হোল্ড-গার্ড)');
     assert(appTxt.includes('scanHeld'), 'সরাসরি ক্যামেরা মোডেও হোল্ড-গার্ড আছে');
 
+    assert(appTxt.includes("t('custNoneHint')") && i18nFull.includes('custNoneHint'),
+      'ক্যাশ সেলেও কাস্টমার-অপশনের স্পষ্ট নির্দেশক আছে (bn/en)');
+
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
     r = await api('POST', '/api/shops', {

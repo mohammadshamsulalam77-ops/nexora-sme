@@ -746,8 +746,8 @@ function renderCustSelected() {
   const box = $('#cust-selected');
   if (!box) return;
   if (!selectedCustomer) {
-    box.classList.add('hidden');
-    box.innerHTML = '';
+    box.classList.remove('hidden');
+    box.innerHTML = '<p style="color:var(--muted);font-size:13px;padding:6px 0">' + esc(t('custNoneHint')) + '</p>';
     return;
   }
   const c = selectedCustomer;
