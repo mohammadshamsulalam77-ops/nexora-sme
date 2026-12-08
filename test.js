@@ -562,6 +562,12 @@ async function run() {
     assert(receiptTxt.includes("t('rcptMembership')"), 'রিসিটে মেম্বারশিপ নং কোডে আছে');
     assert(appTxt.includes('renderBranches') && appTxt.includes('navBranches'), 'শাখা পেজ ও নেভ কোডে আছে (app)');
     assert(i18nFull.includes('branchStatsTitle') && i18nFull.includes('EMI_NOT_AVAILABLE') && i18nFull.includes('typeSmall'), 'দোকানের ধরন/শাখা ভাষা কী আছে');
+    assert(html.includes('choose-usb') && html.includes('choose-mobile') && html.includes('cam-modal') && !html.includes('scan-video'),
+      'স্ক্যান মোডালে USB/মোবাইল অপশন আছে, ডেস্কটপ ক্যামেরা বাদ');
+    assert(appTxt.includes('requestDevice') && appTxt.includes('isMobileDevice') && appTxt.includes('usbNotFound'),
+      'USB স্ক্যানার ডিটেকশন ও মোবাইল ডিটেক্ট কোডে আছে (app)');
+    assert(i18nFull.includes('usbFound') && i18nFull.includes('mobileConnectedToast') && i18nFull.includes('scanAutoNote'),
+      'স্ক্যান ফ্লো ভাষা কী আছে');
 
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;

@@ -67,8 +67,16 @@
         <h3 id="scan-title" data-i18n="scanTitle"></h3>
         <button class="modal-close" id="scan-close">✕</button>
       </div>
-      <button class="btn btn-green btn-block" id="mobile-scan-btn" data-i18n="mobileScanBtn"></button>
-      <p class="scan-hint" data-i18n="mobileScanDesc"></p>
+      <div id="scan-choice">
+        <button class="btn btn-blue btn-block" id="choose-usb" data-i18n="chooseUsbBtn"></button>
+        <p class="scan-hint" data-i18n="usbScanDesc"></p>
+        <button class="btn btn-green btn-block" id="choose-mobile" data-i18n="chooseMobileBtn"></button>
+        <p class="scan-hint" data-i18n="mobileChoiceDesc"></p>
+        <p class="scan-hint" data-i18n="scanAutoNote"></p>
+      </div>
+      <div id="usb-scan-box" class="hidden">
+        <p id="usb-scan-status" class="scan-status"></p>
+      </div>
       <div id="mobile-scan-box" class="hidden">
         <div id="qr-holder"></div>
         <p id="mobile-scan-status" class="scan-status"></p>
@@ -76,12 +84,20 @@
           <code id="mobile-scan-link" dir="ltr"></code>
           <button class="btn btn-blue btn-sm" id="mobile-scan-copy">📋</button>
         </div>
+        <button class="btn btn-block" id="mobile-scan-btn" data-i18n="mobileScanStop"></button>
         <p class="scan-hint" data-i18n="mobileScanOpen"></p>
       </div>
-      <div class="scan-divider"><span data-i18n="scanOrDivider"></span></div>
-      <p id="scan-support" class="scan-status"></p>
-      <video id="scan-video" playsinline muted></video>
-      <p id="scan-status" class="scan-status" data-i18n="scanStarting"></p>
+    </div>
+  </div>
+
+  <div id="cam-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="scanTitle"></h3>
+        <button class="modal-close" id="cam-close">✕</button>
+      </div>
+      <video id="cam-video" playsinline muted></video>
+      <p id="cam-status" class="scan-status" data-i18n="scanStarting"></p>
       <p class="scan-hint" data-i18n="scanHint"></p>
     </div>
   </div>

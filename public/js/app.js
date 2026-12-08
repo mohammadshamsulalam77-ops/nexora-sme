@@ -96,7 +96,10 @@ window.shareShop = async (name, username, password) => {
     <p style="margin-top:10px;color:var(--muted);font-size:13px">${esc(t('shareDoneHint'))}</p>
   `);
   $('#share-copy-btn').addEventListener('click', async () => {
-    if (await copyText(message)) toast(t('copiedToast'));
+    if (await copyText(message)) {
+      toast(t('copiedToast'));
+      closeModal();
+    }
   });
 };
 
@@ -767,6 +770,7 @@ async function scanToCart(code) {
     if (found.length > 0) {
       if (!products.some((p) => p.id === found[0].id)) products.unshift(found[0]);
       addToCart(found[0].id);
+      beep();
     } else {
       toast(t('barcodeNotFound'), true);
     }
@@ -1758,41 +1762,95 @@ let scanZxing = null;
 let scanZxingControls = null;
 let mobileScan = null;
 
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 900);
+}
+
 function openScanner(callback) {
   scanCallback = callback || null;
-  stopMobileScan();
+  if (mobileScan) {
+    toast(t('mobileConnectedToast'));
+    return;
+  }
+  if (isMobileDevice()) {
+    $('#cam-status').textContent = t('scanStarting');
+    $('#cam-modal').classList.remove('hidden');
+    startScanner();
+    return;
+  }
+  $('#scan-choice').classList.remove('hidden');
+  $('#usb-scan-box').classList.add('hidden');
   $('#mobile-scan-box').classList.add('hidden');
-  $('#mobile-scan-btn').textContent = t('mobileScanBtn');
+  $('#usb-scan-status').textContent = '';
   $('#mobile-scan-status').textContent = '';
   $('#scan-title').textContent = scanCallback ? t('scanTitleProduct') : t('scanTitle');
-  const hasBuiltin = ('BarcodeDetector' in window) || !!window.ZXing;
-  $('#scan-support').textContent = hasBuiltin ? t('scanBuiltinYes') : t('scanBuiltinNo');
   $('#scan-modal').classList.remove('hidden');
-  $('#scan-status').textContent = t('scanStarting');
-  startScanner();
-  startMobileScan();
 }
 
 function closeScanner() {
   $('#scan-modal').classList.add('hidden');
+  $('#cam-modal').classList.add('hidden');
   stopScanner();
+  if (mobileScan && !mobileScan.connected) stopMobileScan();
 }
 
-$('#mobile-scan-btn').addEventListener('click', async () => {
-  if (mobileScan) {
-    stopMobileScan();
-    $('#mobile-scan-btn').textContent = t('mobileScanBtn');
-    $('#mobile-scan-status').textContent = t('mobileScanClosed');
+$('#cam-close').addEventListener('click', closeScanner);
+$('#cam-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'cam-modal') closeScanner();
+});
+
+$('#choose-usb').addEventListener('click', async () => {
+  const status = $('#usb-scan-status');
+  $('#scan-choice').classList.add('hidden');
+  $('#usb-scan-box').classList.remove('hidden');
+  if (!('hid' in navigator)) {
+    status.textContent = t('usbNoSupport');
+    $('#scan-choice').classList.remove('hidden');
     return;
   }
+  status.textContent = t('usbSearching');
+  try {
+    const devices = await navigator.hid.requestDevice({ filters: [] });
+    if (!devices || devices.length === 0) {
+      status.textContent = t('usbNotFound');
+      $('#scan-choice').classList.remove('hidden');
+      return;
+    }
+    status.textContent = t('usbFound');
+    beep();
+    setTimeout(() => {
+      $('#scan-modal').classList.add('hidden');
+      const target = scanCallback ? $('#new-barcode') : $('#pos-barcode');
+      if (target) target.focus();
+    }, 1200);
+  } catch (err) {
+    status.textContent = t('usbNotFound');
+    $('#scan-choice').classList.remove('hidden');
+  }
+});
+
+$('#choose-mobile').addEventListener('click', async () => {
+  $('#scan-choice').classList.add('hidden');
   await startMobileScan();
 });
 
+$('#mobile-scan-btn').addEventListener('click', () => {
+  stopMobileScan();
+  $('#mobile-scan-box').classList.add('hidden');
+  $('#scan-choice').classList.remove('hidden');
+});
+
 async function startMobileScan() {
+  if (mobileScan) {
+    $('#mobile-scan-box').classList.remove('hidden');
+    $('#mobile-scan-status').textContent = t('mobileScanConnected');
+    return true;
+  }
   $('#mobile-scan-status').textContent = t('mobileScanStarting');
   try {
     const { token } = await api('/api/scan/session', { method: 'POST' });
-    mobileScan = { token, timer: null };
+    mobileScan = { token, timer: null, connected: false };
     const url = window.location.origin + '/scan.html?t=' + token;
     const qrBox = $('#qr-holder');
     if (typeof window.qrcode === 'function') {
@@ -1807,34 +1865,36 @@ async function startMobileScan() {
     $('#mobile-scan-copy').onclick = async () => {
       if (await copyText(url)) toast(t('copiedToast'));
     };
-    $('#mobile-scan-btn').textContent = t('mobileScanStop');
     $('#mobile-scan-box').classList.remove('hidden');
     $('#mobile-scan-status').textContent = t('mobileScanWaiting');
-    return true;
     mobileScan.timer = setInterval(async () => {
       if (!mobileScan) return;
       try {
         const r = await api('/api/scan/' + token + '/pull');
-        if (r.connected) {
+        if (r.connected && !mobileScan.connected) {
+          mobileScan.connected = true;
           $('#mobile-scan-status').textContent = t('mobileScanConnected');
+          beep();
+          setTimeout(() => {
+            $('#scan-modal').classList.add('hidden');
+          }, 1200);
         }
         for (const code of r.codes) {
           beep();
           if (scanCallback) {
             scanCallback(code);
-            closeScanner();
           } else {
             await scanToCart(code);
           }
         }
       } catch (err) {
         stopMobileScan();
-        $('#mobile-scan-btn').textContent = t('mobileScanBtn');
-        $('#mobile-scan-status').textContent = terr(err);
       }
     }, 1200);
+    return true;
   } catch (err) {
     $('#mobile-scan-status').textContent = terr(err);
+    $('#scan-choice').classList.remove('hidden');
     return false;
   }
 }
@@ -1844,6 +1904,7 @@ function stopMobileScan() {
     clearInterval(mobileScan.timer);
     api('/api/scan/' + mobileScan.token + '/close', { method: 'POST' }).catch(() => {});
     mobileScan = null;
+    scanCallback = null;
   }
 }
 
@@ -1853,14 +1914,13 @@ $('#scan-modal').addEventListener('click', (e) => {
 });
 
 async function startScanner() {
-  const video = $('#scan-video');
-  const status = $('#scan-status');
+  const video = $('#cam-video');
+  const status = $('#cam-status');
   const handleCode = async (code) => {
     status.textContent = t('scanFound', { code });
     beep();
     if (scanCallback) {
       scanCallback(code);
-      closeScanner();
     } else {
       await scanToCart(code);
       setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
@@ -1883,7 +1943,7 @@ async function startScanner() {
           if (codes.length > 0) {
             await handleCode(codes[0].rawValue);
           }
-        } catch (err) { /* ফ্রেম পড়তে না পারলে চুপচাপ পরের ফ্রেম */ }
+        } catch (err) { /* ignore frame errors */ }
         scanTimer = setTimeout(tick, 350);
       };
       tick();
@@ -1915,8 +1975,6 @@ function stopScanner() {
     scanStream.getTracks().forEach((t2) => t2.stop());
     scanStream = null;
   }
-  stopMobileScan();
-  scanCallback = null;
 }
 
 function beep() {
@@ -1940,11 +1998,20 @@ function openModal(html) {
   const wrap = document.createElement('div');
   wrap.className = 'modal';
   wrap.id = 'dynamic-modal';
-  wrap.innerHTML = `<div class="modal-card">${html}</div>`;
+  const m3 = html.match(/^\s*<h3>[\s\S]*?<\/h3>/);
+  let head;
+  if (m3) {
+    head = `<div class="modal-head">${m3[0]}<button class="modal-close" id="dyn-close">✕</button></div>`;
+    html = html.slice(m3[0].length);
+  } else {
+    head = `<div class="modal-head"><span></span><button class="modal-close" id="dyn-close">✕</button></div>`;
+  }
+  wrap.innerHTML = `<div class="modal-card">${head}${html}</div>`;
   wrap.addEventListener('click', (e) => {
     if (e.target === wrap) closeModal();
   });
   document.body.appendChild(wrap);
+  $('#dyn-close').addEventListener('click', closeModal);
 }
 
 function closeModal() {
