@@ -1192,6 +1192,7 @@ route('GET', '/api/scan/:token/info', async (req, res) => {
   const session = scanSessions.get(req.params.token);
   if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
   const shop = db.shops.find((s) => s.id === session.shopId);
+  session.everConnected = true;
   send(res, 200, { shopName: shop ? shop.name : '' });
 });
 
@@ -1212,7 +1213,7 @@ route('GET', '/api/scan/:token/pull', async (req, res) => {
   const session = scanSessions.get(req.params.token);
   if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
   const codes = session.queue.splice(0, session.queue.length);
-  send(res, 200, { codes, connected: session.everPushed });
+  send(res, 200, { codes, connected: session.everPushed || session.everConnected });
 });
 
 route('POST', '/api/scan/:token/close', async (req, res) => {
@@ -1493,7 +1494,7 @@ function serveStatic(res, filePath) {
     const noCache = ['.html', '.js', '.css'].includes(ext);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': noCache ? 'no-cache' : 'public, max-age=86400'
+      'Cache-Control': noCache ? 'no-store' : 'public, max-age=86400'
     });
     res.end(data);
   });

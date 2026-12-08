@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const fs = require('fs');
 
 const BASE = 'http://127.0.0.1:3999';
 let token = null;
@@ -192,6 +193,9 @@ async function run() {
 
     r = await fetch(BASE + '/api/scan/' + scanTok + '/info').then((x) => x.json());
     assert(r.shopName === 'রহমান স্টোর', 'স্ক্যান সেশনে দোকানের নাম');
+
+    r = await api('GET', '/api/scan/' + scanTok + '/pull');
+    assert(r.data.connected === true, 'মোবাইল পেজ খুললেই ডেস্কটপ কানেক্টেড ধরা হয়');
 
     r = await fetch(BASE + '/api/scan/' + scanTok, {
       method: 'POST',
@@ -568,6 +572,16 @@ async function run() {
       'USB স্ক্যানার ডিটেকশন ও মোবাইল ডিটেক্ট কোডে আছে (app)');
     assert(i18nFull.includes('usbFound') && i18nFull.includes('mobileConnectedToast') && i18nFull.includes('scanAutoNote'),
       'স্ক্যান ফ্লো ভাষা কী আছে');
+
+    const serverSrc = fs.readFileSync('server.js', 'utf8');
+    assert(serverSrc.includes("everPushed || session.everConnected") && serverSrc.includes('everConnected = true'),
+      'স্ক্যান কানেক্ট-ফ্ল্যাগ সার্ভার কোডে আছে');
+    assert(serverSrc.includes("'no-store'"), 'স্ট্যাটিক ফাইলে no-store ক্যাশ-হেডার আছে');
+    assert(html.includes('app.js?v=') && html.includes('i18n.js?v=') && html.includes('receipt.js?v='),
+      'index.html-এ ক্যাশ-বাস্টিং ?v= আছে');
+    assert(appTxt.includes('mobileScan.failures'), 'পোল-লুপ রেজিলিয়েন্স কোডে আছে');
+    assert(scanHtml.includes('p-cam-btn') && scanHtml.includes('toggleCam') && scanHtml.includes('pStop') && scanHtml.includes('pStart'),
+      'ফোন স্ক্যানার পেজে ক্যামেরা স্টার্ট/স্টপ বাটন আছে');
 
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
