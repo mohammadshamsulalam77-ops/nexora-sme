@@ -176,6 +176,7 @@ function buildNav() {
           ['products', 'navProducts'],
           ['customers', 'navCustomers'],
           ['expenses', 'navExpenses'],
+          ['vendors', 'navVendors'],
           ['emi', 'navEmi'],
           ...(me.shop && me.shop.type === 'super' ? [['branches', 'navBranches']] : []),
           ['sellers', 'navSellers'],
@@ -212,6 +213,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'products') renderProducts();
   else if (currentTab === 'customers') renderCustomers();
   else if (currentTab === 'expenses') renderExpenses();
+  else if (currentTab === 'vendors') renderVendors();
   else if (currentTab === 'emi') renderEmi();
   else if (currentTab === 'sellers') renderSellers();
   else if (currentTab === 'branches') renderBranches();
@@ -950,6 +952,13 @@ async function renderProducts() {
   try {
     const { products: list } = await api('/api/products');
     products = list;
+    let vendorList = [];
+    try {
+      const vr = await api('/api/vendors');
+      vendorList = vr.vendors || [];
+    } catch (e2) {
+      vendorList = [];
+    }
     main.innerHTML = `
       <div class="card">
         <h2>${esc(t('addProductTitle'))}</h2>
@@ -967,6 +976,7 @@ async function renderProducts() {
             <div><label id="stock-label">${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
             <div><label>${esc(t('lowStockThreshold'))}</label><input name="lowStock" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('lowStockThresholdPh'))}" /></div>
             <div><label>${esc(t('warrantyLabel'))}</label><input name="warrantyMonths" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('warrantyPh'))}" /></div>
+            <div><label>${esc(t('thVendor'))}</label><select name="vendorId"><option value="">${esc(t('vendorNoneOption'))}</option>${vendorList.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>
@@ -1027,7 +1037,7 @@ function renderProductTable() {
         <tbody>
           ${list.map((p) => `
             <tr>
-              <td><strong>${esc(p.name)}</strong>${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}</td>
+              <td><strong>${esc(p.name)}</strong>${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}${p.vendorName ? `<br /><small style="color:var(--muted)">🚚 ${esc(p.vendorName)}</small>` : ''}</td>
               <td dir="ltr">${esc(p.barcode || '—')}</td>
               <td class="ta-r">${taka(p.buyPrice)}</td>
               <td class="ta-r">${taka(p.sellPrice)}</td>
@@ -1738,6 +1748,268 @@ window.returnSale = async (id) => {
   } catch (err) {
     toast(terr(err), true);
   }
+};
+
+/* ---------------- দোকান: সরবরাহকারী (ভেন্ডর) ---------------- */
+
+let vendorCache = [];
+
+async function renderVendors() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>🚚 ' + esc(t('navVendors').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const [vr, pr] = await Promise.all([api('/api/vendors'), api('/api/purchases')]);
+    vendorCache = vr.vendors || [];
+    const purchases = pr.purchases || [];
+    const totalDue = vendorCache.reduce((a, v) => a + Math.max(0, v.due), 0);
+    const totalBought = vendorCache.reduce((a, v) => a + (v.totalPurchased || 0), 0);
+    main.innerHTML = `
+      <div class="stats-grid">
+        <div class="stat-card sc-blue">
+          <div class="stat-icon">🚚</div>
+          <div class="stat-label">${esc(t('vendorListCount', { n: fmt(vendorCache.length) }))}</div>
+          <div class="stat-value">${fmt(vendorCache.length)}</div>
+        </div>
+        <div class="stat-card sc-green">
+          <div class="stat-icon">📦</div>
+          <div class="stat-label">${esc(t('thTotalPurchased'))}</div>
+          <div class="stat-value">${taka(totalBought)}</div>
+        </div>
+        <div class="stat-card sc-orange">
+          <div class="stat-icon">⚠️</div>
+          <div class="stat-label">${esc(t('vendorDueLabel'))}</div>
+          <div class="stat-value bad">${taka(totalDue)}</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>${esc(t('vendorTitle'))}</h2>
+        <form id="vendor-form">
+          <div class="form-grid">
+            <div><label>${esc(t('vendorNameLabel'))} *</label><input name="name" required placeholder="${esc(t('vendorNamePh'))}" /></div>
+            <div><label>${esc(t('vendorPhoneLabel'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
+            <div><label>${esc(t('vendorNoteLabel'))}</label><input name="note" /></div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('saveBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>${esc(t('vendorListCount', { n: fmt(vendorCache.length) }))}</h2>
+        ${vendorCache.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noVendors')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr><th>${esc(t('thName'))}</th><th>${esc(t('numberLabel'))}</th><th class="ta-r">${esc(t('thTotalPurchased'))}</th><th class="ta-r">${esc(t('vendorDueLabel'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+              <tbody>
+                ${vendorCache.map((v) => `
+                  <tr>
+                    <td><strong>${esc(v.name)}</strong>${v.note ? `<br /><small style="color:var(--muted)">${esc(v.note)}</small>` : ''}</td>
+                    <td dir="ltr">${esc(v.phone || '—')}</td>
+                    <td class="ta-r">${taka(v.totalPurchased)}</td>
+                    <td class="ta-r" style="color:${v.due > 0 ? 'var(--red)' : 'var(--green)'}">${taka(v.due)}</td>
+                    <td>
+                      <button class="btn btn-sm btn-blue" onclick="openPurchase('${v.id}')">${esc(t('newPurchaseBtn'))}</button>
+                      ${v.due > 0 ? `<button class="btn btn-sm btn-green" onclick="payVendor('${v.id}')">${esc(t('payVendorBtn'))}</button>` : ''}
+                      <button class="btn btn-sm btn-ghost" onclick="editVendor('${v.id}')">${esc(t('vendorEditBtn'))}</button>
+                      <button class="btn btn-sm btn-danger" onclick="deleteVendor('${v.id}')">${esc(t('btnDelete'))}</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>
+      <div class="card">
+        <h2>${esc(t('purchaseHistoryTitle'))}</h2>
+        ${purchases.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('purchaseNoRecords')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('thVendor'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th></tr></thead>
+              <tbody>
+                ${purchases.map((p) => `
+                  <tr>
+                    <td class="nowrap">${dt(p.createdAt)}</td>
+                    <td><strong>${esc(p.vendorName || '—')}</strong></td>
+                    <td>${esc((p.items || []).map((i) => i.name + ' ×' + fmt(i.qty)).join(', '))}</td>
+                    <td class="ta-r">${taka(p.total)}</td>
+                    <td><span class="badge ${p.payType === 'due' ? 'badge-orange' : 'badge-green'}">${esc(t(p.payType === 'due' ? 'payTypeDue' : 'payTypeCash'))}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+
+    $('#vendor-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await api('/api/vendors', { method: 'POST', body });
+        toast(t('vendorSavedToast'));
+        renderVendors();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.editVendor = (id) => {
+  const v = vendorCache.find((x) => x.id === id);
+  if (!v) return;
+  openModal(`
+    <h3>${esc(t('vendorEditTitle'))}</h3>
+    <form id="vendor-edit-form">
+      <label>${esc(t('vendorNameLabel'))} *</label>
+      <input name="name" value="${esc(v.name)}" required />
+      <label>${esc(t('vendorPhoneLabel'))}</label>
+      <input name="phone" dir="ltr" value="${esc(v.phone || '')}" />
+      <label>${esc(t('vendorNoteLabel'))}</label>
+      <input name="note" value="${esc(v.note || '')}" />
+      <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('saveBtn'))}</button></div>
+    </form>`);
+  $('#vendor-edit-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await api('/api/vendors/' + id, { method: 'POST', body });
+      closeModal();
+      toast(t('vendorSavedToast'));
+      renderVendors();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.deleteVendor = (id) => {
+  const v = vendorCache.find((x) => x.id === id);
+  if (!v) return;
+  if (!confirm(t('vendorDeleteConfirm', { name: v.name }))) return;
+  api('/api/vendors/' + id + '/delete', { method: 'POST', body: {} })
+    .then(() => { toast(t('deletedToast')); renderVendors(); })
+    .catch((err) => toast(terr(err), true));
+};
+
+window.payVendor = (id) => {
+  const v = vendorCache.find((x) => x.id === id);
+  if (!v) return;
+  openModal(`
+    <h3>${esc(t('payVendorTitle', { name: v.name }))}</h3>
+    <p style="color:var(--muted);margin:6px 0 10px">${esc(t('vendorDueLabel'))}: <strong style="color:var(--red)">${taka(v.due)}</strong></p>
+    <form id="vendor-pay-form">
+      <label>${esc(t('payAmountLabel'))}</label>
+      <input name="amount" type="number" min="0.01" step="0.01" value="${v.due > 0 ? v.due : ''}" required dir="ltr" />
+      <div class="form-actions"><button class="btn btn-green" type="submit">${esc(t('payVendorBtn'))}</button></div>
+    </form>`);
+  $('#vendor-pay-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/vendors/' + id + '/pay', { method: 'POST', body: { amount: Number(fd.get('amount')) || 0 } });
+      closeModal();
+      toast(t('vendorPaidToast'));
+      renderVendors();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.openPurchase = async (vendorId) => {
+  const v = vendorCache.find((x) => x.id === vendorId);
+  if (!v) return;
+  let plist = [];
+  try {
+    const r = await api('/api/products');
+    plist = r.products || [];
+  } catch (err) {
+    plist = [];
+  }
+  const opts = plist.map((p) => `<option value="p:${p.id}">${esc(p.name)}</option>`).join('');
+  openModal(`
+    <h3>${esc(t('purchaseModalTitle'))}</h3>
+    <label>${esc(t('purchaseVendorLabel'))}</label>
+    <select id="pur-vendor">${vendorCache.map((x) => `<option value="${x.id}"${x.id === vendorId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <label>${esc(t('purchasePayType'))}</label>
+    <select id="pur-paytype">
+      <option value="cash">${esc(t('payTypeCash'))}</option>
+      <option value="due">${esc(t('payTypeDue'))}</option>
+    </select>
+    <div id="pur-rows" style="margin-top:10px"></div>
+    <button type="button" class="btn btn-sm btn-blue" id="pur-add">＋ ${esc(t('purchaseAddItem'))}</button>
+    <p style="margin:10px 0 0;text-align:end"><strong>${esc(t('purchaseTotalLabel'))}:</strong> <span id="pur-total">${taka(0)}</span></p>
+    <div class="form-actions"><button class="btn btn-primary" id="pur-save">${esc(t('purchaseSaveBtn'))}</button></div>`);
+  const rowsEl = $('#pur-rows');
+  const rows = () => Array.from(rowsEl.querySelectorAll('.pur-row'));
+  const updateTotal = () => {
+    const total = rows().reduce((a, row) => {
+      const qty = Number(row.querySelector('.pur-qty').value) || 0;
+      const buy = Number(row.querySelector('.pur-buy').value) || 0;
+      return a + qty * buy;
+    }, 0);
+    $('#pur-total').textContent = taka(Math.round(total * 100) / 100);
+  };
+  const addRow = () => {
+    const div = document.createElement('div');
+    div.className = 'pur-row';
+    div.innerHTML = `
+      <div class="pur-prod-cell">
+        <select class="pur-prod"><option value="">${esc(t('purchaseProductLabel'))}</option><option value="__new__">${esc(t('purchaseNewProduct'))}</option>${opts}</select>
+        <input class="pur-name" placeholder="${esc(t('purchaseNewNameLabel'))}" style="display:none" />
+        <input class="pur-sell" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('purchaseSellPriceLabel'))}" style="display:none" />
+      </div>
+      <input class="pur-qty" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('purchaseQtyLabel'))}" />
+      <input class="pur-buy" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('purchaseBuyPriceLabel'))}" />
+      <button type="button" class="btn btn-sm btn-danger pur-del">✕</button>`;
+    div.querySelector('.pur-prod').addEventListener('change', (e) => {
+      const isNew = e.target.value === '__new__';
+      div.querySelector('.pur-name').style.display = isNew ? '' : 'none';
+      div.querySelector('.pur-sell').style.display = isNew ? '' : 'none';
+      if (!isNew) {
+        div.querySelector('.pur-name').value = '';
+        div.querySelector('.pur-sell').value = '';
+      }
+    });
+    div.querySelector('.pur-del').addEventListener('click', () => {
+      div.remove();
+      if (rows().length === 0) addRow();
+      updateTotal();
+    });
+    div.addEventListener('input', updateTotal);
+    rowsEl.appendChild(div);
+  };
+  addRow();
+  $('#pur-add').addEventListener('click', addRow);
+  $('#pur-save').addEventListener('click', async () => {
+    const items = rows().map((row) => {
+      const pv = row.querySelector('.pur-prod').value;
+      const qty = Number(row.querySelector('.pur-qty').value) || 0;
+      const buyPrice = Number(row.querySelector('.pur-buy').value) || 0;
+      if (!qty) return null;
+      if (pv === '__new__') {
+        return {
+          name: (row.querySelector('.pur-name').value || '').trim(),
+          sellPrice: Number(row.querySelector('.pur-sell').value) || 0,
+          qty,
+          buyPrice
+        };
+      }
+      if (!pv) return null;
+      return { productId: pv.slice(2), qty, buyPrice };
+    }).filter(Boolean);
+    if (!items.length) {
+      toast(t('purchaseNoItemsToast'), true);
+      return;
+    }
+    try {
+      await api('/api/purchases', {
+        method: 'POST',
+        body: { vendorId: $('#pur-vendor').value, payType: $('#pur-paytype').value, items }
+      });
+      closeModal();
+      toast(t('purchaseDoneToast'));
+      renderVendors();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
 };
 
 window.downloadCsv = async (kind) => {

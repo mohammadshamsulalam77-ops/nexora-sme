@@ -601,6 +601,9 @@ async function run() {
     assert(appTxt.includes('scanReceiptQr') && appTxt.includes('showSaleRecord') && appTxt.includes('qaScanReceipt'), 'ড্যাশবোর্ডে রিসিট-স্ক্যান ও রেকর্ড ভিউ কোডে আছে');
     assert(i18nFull.includes('scanReceiptTitle') && i18nFull.includes('saleRecordTitle') && i18nFull.includes('scanNotReceipt'), 'রিসিট-স্ক্যান ভাষা কী আছে');
     assert(serverSrc.includes("route('GET', '/api/sales/:id'"), 'সেল-রেকর্ড API কোডে আছে');
+    assert(serverSrc.includes("route('POST', '/api/purchases'") && serverSrc.includes('vendorPayments'), 'সরবরাহকারী ও কেনাকাটা API কোডে আছে');
+    assert(appTxt.includes('renderVendors') && appTxt.includes('openPurchase') && appTxt.includes('navVendors'), 'ভেন্ডর পেজ কোডে আছে (app)');
+    assert(i18nFull.includes('navVendors') && i18nFull.includes('purchaseDoneToast') && i18nFull.includes('VENDOR_IN_USE'), 'ভেন্ডর ভাষা কী আছে');
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
@@ -686,6 +689,32 @@ async function run() {
     assert(r.status === 200 && r.data.sale.sellerName && r.data.sale.receiptNo, 'রিসিটের QR স্ক্যানে রেকর্ড আসে (/api/sales/:id)');
     r = await api('GET', '/api/sales/00000000-0000-0000-0000-000000000000');
     assert(r.status === 404, 'ভুল রিসিট আইডিতে 404');
+
+    token = superToken;
+    r = await api('POST', '/api/vendors', { name: 'রহিম ট্রেডার্স', phone: '01711111111' });
+    assert(r.status === 200 && r.data.vendor.id, 'সরবরাহকারী তৈরি হয়');
+    const vendorId = r.data.vendor.id;
+    r = await api('POST', '/api/purchases', { vendorId, payType: 'cash', items: [{ productId: oilId, qty: 5, buyPrice: 100 }] });
+    assert(r.status === 200 && r.data.purchase.total === 500, 'এক ভেন্ডর থেকে বহু পণ্য কেনা (পুরনো পণ্য)');
+    r = await api('GET', '/api/products');
+    const oilV = r.data.products.find((p) => p.id === oilId);
+    assert(oilV && oilV.vendorId === vendorId && oilV.vendorName === 'রহিম ট্রেডার্স', 'প্রোডাক্টে ভেন্ডর জমা হয়');
+    r = await api('POST', '/api/purchases', { vendorId, payType: 'due', items: [{ name: 'ভেন্ডর চিপস', sellPrice: 20, qty: 10, buyPrice: 12 }] });
+    assert(r.status === 200, 'নতুন পণ্যসহ বাকিতে কেনা');
+    r = await api('GET', '/api/products');
+    const vendorChips = r.data.products.find((p) => p.name === 'ভেন্ডর চিপস');
+    assert(vendorChips && vendorChips.stock === 10 && chips.buyPrice === 12, 'কেনার সাথে সাথে স্টক বাড়ে');
+    r = await api('GET', '/api/vendors');
+    const vRow = r.data.vendors.find((v) => v.id === vendorId);
+    assert(vRow && vRow.totalPurchased === 620 && vRow.due === 120, 'ভেন্ডর রিপোর্ট: মোট কেনা ও বাকি সঠিক');
+    r = await api('POST', '/api/vendors/' + vendorId + '/delete');
+    assert(r.status === 400 && r.data.error === 'VENDOR_IN_USE', 'কেনাকাটা আছে এমন ভেন্ডর মোছা যায় না');
+    r = await api('POST', '/api/vendors/' + vendorId + '/pay', { amount: 50 });
+    assert(r.status === 200 && r.data.due === 70, 'ভেন্ডরকে টাকা দিলে বাকি কমে');
+    r = await api('GET', '/api/purchases');
+    assert(r.status === 200 && r.data.purchases.length >= 2, 'কেনাকাটার হিস্ট্রি আসে');
+    r = await api('POST', '/api/products', { name: 'ভেন্ডর সাবান', sellPrice: 40, buyPrice: 30, stock: 5, vendorId });
+    assert(r.status === 200 && r.data.product.vendorId === vendorId, 'প্রোডাক্ট অ্যাডে ভেন্ডর সিলেক্ট');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {
