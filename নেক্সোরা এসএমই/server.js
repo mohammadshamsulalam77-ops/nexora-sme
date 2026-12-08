@@ -48,6 +48,9 @@ function seed() {
     expenses: [],
     emis: [],
     branches: [],
+    vendors: [],
+    purchases: [],
+    vendorPayments: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -69,6 +72,9 @@ function load() {
   if (!db.expenses) db.expenses = [];
   if (!db.emis) db.emis = [];
   if (!db.branches) db.branches = [];
+  if (!db.vendors) db.vendors = [];
+  if (!db.purchases) db.purchases = [];
+  if (!db.vendorPayments) db.vendorPayments = [];
   for (const c of db.customers) {
     if (!c.membership) c.membership = genMembership();
   }
@@ -654,6 +660,10 @@ route('POST', '/api/products', async (req, res) => {
   if (packSize < 1) packSize = 1;
   const lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   const warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
+  let vendor = null;
+  if (body.vendorId) {
+    vendor = db.vendors.find((v) => v.id === body.vendorId && v.shopId === user.shopId) || null;
+  }
   if (barcode && db.products.some((p) => p.shopId === user.shopId && p.barcode === barcode)) {
     return send(res, 400, { error: 'BARCODE_TAKEN' });
   }
@@ -669,6 +679,8 @@ route('POST', '/api/products', async (req, res) => {
     packSize,
     lowStock,
     warrantyMonths,
+    vendorId: vendor ? vendor.id : null,
+    vendorName: vendor ? vendor.name : null,
     createdAt: Date.now()
   };
   db.products.push(product);
@@ -700,6 +712,13 @@ route('POST', '/api/products/:id', async (req, res) => {
   }
   if (body.warrantyMonths !== undefined) {
     product.warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
+  }
+  if (body.vendorId !== undefined) {
+    const v = body.vendorId
+      ? db.vendors.find((x) => x.id === body.vendorId && x.shopId === user.shopId)
+      : null;
+    product.vendorId = v ? v.id : null;
+    product.vendorName = v ? v.name : null;
   }
   persist();
   send(res, 200, { ok: true, product });
@@ -1094,6 +1113,199 @@ route('POST', '/api/expenses/:id/delete', async (req, res) => {
   db.expenses.splice(idx, 1);
   persist();
   send(res, 200, { ok: true });
+});
+
+/* ---- সরবরাহকারী (ভেন্ডর) ---- */
+
+function vendorDueOf(vendorId) {
+  const dueBuy = db.purchases
+    .filter((p) => p.vendorId === vendorId && p.payType === 'due')
+    .reduce((a, p) => a + p.total, 0);
+  const paid = db.vendorPayments
+    .filter((x) => x.vendorId === vendorId)
+    .reduce((a, x) => a + x.amount, 0);
+  return Math.round((dueBuy - paid) * 100) / 100;
+}
+
+route('GET', '/api/vendors', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const vendors = db.vendors
+    .filter((v) => v.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((v) => {
+      const purchases = db.purchases.filter((p) => p.vendorId === v.id);
+      return {
+        id: v.id,
+        name: v.name,
+        phone: v.phone,
+        note: v.note,
+        createdAt: v.createdAt,
+        totalPurchased: Math.round(purchases.reduce((a, p) => a + p.total, 0) * 100) / 100,
+        due: vendorDueOf(v.id)
+      };
+    });
+  send(res, 200, { vendors });
+});
+
+route('POST', '/api/vendors', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_VENDOR_NAME' });
+  const vendor = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    phone: String(body.phone || '').trim(),
+    note: String(body.note || '').trim(),
+    createdAt: Date.now()
+  };
+  db.vendors.push(vendor);
+  persist();
+  send(res, 200, { ok: true, vendor });
+});
+
+route('POST', '/api/vendors/:id', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const vendor = db.vendors.find(
+    (v) => v.id === req.params.id && v.shopId === user.shopId
+  );
+  if (!vendor) return send(res, 404, { error: 'VENDOR_NOT_FOUND' });
+  const body = await readBody(req);
+  if (body.name !== undefined) {
+    const name = String(body.name).trim();
+    if (!name) return send(res, 400, { error: 'NEED_VENDOR_NAME' });
+    vendor.name = name;
+  }
+  if (body.phone !== undefined) vendor.phone = String(body.phone).trim();
+  if (body.note !== undefined) vendor.note = String(body.note).trim();
+  persist();
+  send(res, 200, { ok: true, vendor });
+});
+
+route('POST', '/api/vendors/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.vendors.findIndex(
+    (v) => v.id === req.params.id && v.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'VENDOR_NOT_FOUND' });
+  if (db.purchases.some((p) => p.vendorId === req.params.id)) {
+    return send(res, 400, { error: 'VENDOR_IN_USE' });
+  }
+  db.vendors.splice(idx, 1);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/vendors/:id/pay', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const vendor = db.vendors.find(
+    (v) => v.id === req.params.id && v.shopId === user.shopId
+  );
+  if (!vendor) return send(res, 404, { error: 'VENDOR_NOT_FOUND' });
+  const body = await readBody(req);
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!amount || amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  db.vendorPayments.push({
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    vendorId: vendor.id,
+    amount,
+    createdAt: Date.now()
+  });
+  persist();
+  send(res, 200, { ok: true, due: vendorDueOf(vendor.id) });
+});
+
+route('GET', '/api/purchases', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const purchases = db.purchases
+    .filter((p) => p.shopId === user.shopId && p.createdAt >= start)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 300);
+  send(res, 200, { purchases });
+});
+
+route('POST', '/api/purchases', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const vendor = db.vendors.find(
+    (v) => v.id === body.vendorId && v.shopId === user.shopId
+  );
+  if (!vendor) return send(res, 400, { error: 'VENDOR_NOT_FOUND' });
+  const items = Array.isArray(body.items) ? body.items : [];
+  const purchaseItems = [];
+  for (const it of items) {
+    const qty = Math.max(0, Number(it.qty) || 0);
+    const buyPrice = Math.max(0, Number(it.buyPrice) || 0);
+    if (!qty) continue;
+    if (it.productId) {
+      const product = db.products.find(
+        (p) => p.id === it.productId && p.shopId === user.shopId
+      );
+      if (!product) return send(res, 404, { error: 'PRODUCT_NOT_FOUND' });
+      product.stock = (Number(product.stock) || 0) + qty;
+      const usePrice = buyPrice > 0 ? buyPrice : Number(product.buyPrice) || 0;
+      if (buyPrice > 0) product.buyPrice = buyPrice;
+      product.vendorId = vendor.id;
+      product.vendorName = vendor.name;
+      purchaseItems.push({ productId: product.id, name: product.name, qty, buyPrice: usePrice });
+    } else {
+      const name = String(it.name || '').trim();
+      if (!name) return send(res, 400, { error: 'NEED_PRODUCT_NAME' });
+      const sellPrice = Math.max(0, Number(it.sellPrice) || 0);
+      if (!sellPrice) return send(res, 400, { error: 'NEED_SELL_PRICE' });
+      const product = {
+        id: crypto.randomUUID(),
+        shopId: user.shopId,
+        name,
+        barcode: '',
+        buyPrice,
+        sellPrice,
+        stock: qty,
+        unit: String(it.unit || '').trim() || 'পিস',
+        packSize: 1,
+        lowStock: 0,
+        warrantyMonths: 0,
+        vendorId: vendor.id,
+        vendorName: vendor.name,
+        createdAt: Date.now()
+      };
+      db.products.push(product);
+      purchaseItems.push({ productId: product.id, name, qty, buyPrice });
+    }
+  }
+  if (purchaseItems.length === 0) return send(res, 400, { error: 'PURCHASE_NO_ITEMS' });
+  const total = Math.round(purchaseItems.reduce((a, i) => a + i.qty * i.buyPrice, 0) * 100) / 100;
+  const purchase = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    vendorId: vendor.id,
+    vendorName: vendor.name,
+    items: purchaseItems,
+    total,
+    payType: body.payType === 'due' ? 'due' : 'cash',
+    createdAt: Date.now()
+  };
+  db.purchases.push(purchase);
+  persist();
+  send(res, 200, { ok: true, purchase });
 });
 
 /* ---- CSV এক্সপোর্ট ---- */
