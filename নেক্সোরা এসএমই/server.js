@@ -1,0 +1,1558 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = path.join(__dirname, 'data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const OWNER_USERNAME = process.env.OWNER_USERNAME || 'owner';
+const OWNER_PASSWORD = process.env.OWNER_PASSWORD || 'nexora123';
+
+/* ---------------- ডেটাবেজ (JSON ফাইল) ---------------- */
+
+let db = null;
+let saveTimer = null;
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 32).toString('hex');
+}
+
+function makeUser(username, password, role, shopId) {
+  const salt = crypto.randomBytes(8).toString('hex');
+  return {
+    id: crypto.randomUUID(),
+    username: String(username).trim().toLowerCase(),
+    salt,
+    passwordHash: hashPassword(password, salt),
+    role,
+    shopId: shopId || null,
+    active: true,
+    createdAt: Date.now()
+  };
+}
+
+function seed() {
+  db = {
+    users: [],
+    shops: [],
+    products: [],
+    customers: [],
+    sales: [],
+    payments: [],
+    expenses: [],
+    emis: [],
+    branches: [],
+    sessions: []
+  };
+  db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
+  persistNow();
+}
+
+function load() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(DB_FILE)) {
+    seed();
+    return;
+  }
+  try {
+    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  } catch (err) {
+    console.error('ডেটাবেজ ফাইল পড়া যায়নি, নতুন ডেটাবেজ তৈরি হচ্ছে:', err.message);
+    seed();
+  }
+  if (!db.expenses) db.expenses = [];
+  if (!db.emis) db.emis = [];
+  if (!db.branches) db.branches = [];
+  for (const c of db.customers) {
+    if (!c.membership) c.membership = genMembership();
+  }
+  for (const s of db.shops) {
+    if (s.type !== 'small' && s.type !== 'super') s.type = 'super';
+    if (typeof s.category !== 'string') s.category = '';
+  }
+  for (const u of db.users) {
+    if (u.role === 'seller' && u.branchId) {
+      const br = db.branches.find((b) => b.id === u.branchId);
+      if (!br) {
+        u.branchId = null;
+        u.branchName = null;
+      } else {
+        u.branchName = br.name;
+      }
+    }
+  }
+}
+
+function persist() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    persistNow();
+  }, 200);
+}
+
+function persistNow() {
+  const tmp = DB_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+  fs.renameSync(tmp, DB_FILE);
+  autoBackup();
+}
+
+/* ---------------- সহায়ক ফাংশন ---------------- */
+
+function send(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 2 * 1024 * 1024) {
+        reject(new Error('BODY_LARGE'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(new Error('BAD_JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function getSessionUser(req) {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) return null;
+  const session = db.sessions.find((s) => s.token === token);
+  if (!session) return null;
+  return db.users.find((u) => u.id === session.userId) || null;
+}
+
+function requireAuth(req, res, roles) {
+  const user = getSessionUser(req);
+  if (!user) {
+    send(res, 401, { error: 'UNAUTH' });
+    return null;
+  }
+  if (!user.active) {
+    send(res, 403, { error: 'ACCOUNT_DISABLED' });
+    return null;
+  }
+  if (roles && !roles.includes(user.role)) {
+    send(res, 403, { error: 'NO_PERMISSION' });
+    return null;
+  }
+  return user;
+}
+
+function shopOf(user) {
+  return db.shops.find((s) => s.id === user.shopId) || null;
+}
+
+function checkShopActive(user, res) {
+  if (user.role === 'owner') return true;
+  const shop = shopOf(user);
+  if (!shop || !shop.active) {
+    send(res, 403, { error: 'SHOP_INACTIVE' });
+    return false;
+  }
+  return true;
+}
+
+function todayStart() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function genMembership() {
+  for (;;) {
+    const digits = String(crypto.randomInt(0, 1000000000)).padStart(9, '0');
+    const mem = digits.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+    if (!db.customers.some((c) => c.membership === mem)) return mem;
+  }
+}
+
+function autoBackup() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const day = new Date().toISOString().slice(0, 10);
+    const file = path.join(BACKUP_DIR, 'backup-' + day + '.json');
+    if (!fs.existsSync(file)) {
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+        .sort();
+      while (files.length >= 7) fs.unlinkSync(path.join(BACKUP_DIR, files.shift()));
+      fs.copyFileSync(DB_FILE, file);
+    }
+  } catch (err) {
+    console.error('অটো ব্যাকআপ ব্যর্থ:', err.message);
+  }
+}
+
+function lastBackupInfo() {
+  try {
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+      .sort();
+    const last = files[files.length - 1];
+    if (!last) return null;
+    const st = fs.statSync(path.join(BACKUP_DIR, last));
+    return { name: last, size: st.size, time: st.mtimeMs };
+  } catch (err) {
+    return null;
+  }
+}
+
+/* ---------------- API হ্যান্ডলার ---------------- */
+
+const routes = [];
+
+function route(method, pattern, handler) {
+  const keys = [];
+  const regex = new RegExp(
+    '^' +
+      pattern.replace(/:[^/]+/g, (m) => {
+        keys.push(m.slice(1));
+        return '([^/]+)';
+      }) +
+      '$'
+  );
+  routes.push({ method, regex, keys, handler });
+}
+
+/* ---- লগইন ---- */
+
+route('POST', '/api/login', async (req, res) => {
+  const body = await readBody(req);
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const user = db.users.find((u) => u.username === username);
+  if (!user || user.passwordHash !== hashPassword(password, user.salt)) {
+    return send(res, 401, { error: 'BAD_LOGIN' });
+  }
+  if (!user.active) {
+    return send(res, 403, { error: 'ACCOUNT_DISABLED' });
+  }
+  if (user.role === 'shop' || user.role === 'seller') {
+    const shop = shopOf(user);
+    if (!shop || !shop.active) {
+      return send(res, 403, { error: 'SHOP_INACTIVE' });
+    }
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  db.sessions.push({ token, userId: user.id, createdAt: Date.now() });
+  persist();
+  send(res, 200, {
+    token,
+    user: { username: user.username, role: user.role, shopId: user.shopId }
+  });
+});
+
+route('POST', '/api/logout', async (req, res) => {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  db.sessions = db.sessions.filter((s) => s.token !== token);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('GET', '/api/me', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const shop = user.shopId ? shopOf(user) : null;
+  send(res, 200, {
+    username: user.username,
+    role: user.role,
+    shopId: user.shopId,
+    sellerName: user.sellerName || null,
+    sellerCode: user.sellerCode || null,
+    branchId: user.branchId || null,
+    branchName: user.branchName || null,
+    shop: shop
+      ? { id: shop.id, name: shop.name, phone: shop.phone, active: shop.active, type: shop.type, category: shop.category || '' }
+      : null
+  });
+});
+
+/* ---- সেলার ---- */
+
+function genSellerCode(shopId) {
+  for (;;) {
+    const code = String(crypto.randomInt(1000, 10000));
+    if (!db.users.some((u) => u.role === 'seller' && u.shopId === shopId && u.sellerCode === code)) {
+      return code;
+    }
+  }
+}
+
+route('GET', '/api/sellers', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const sellers = db.users
+    .filter((u) => u.role === 'seller' && u.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((u) => ({
+      id: u.id,
+      sellerName: u.sellerName,
+      username: u.username,
+      sellerCode: u.sellerCode,
+      branchId: u.branchId || null,
+      branchName: u.branchName || null,
+      active: u.active,
+      createdAt: u.createdAt
+    }));
+  send(res, 200, { sellers, limit: 5 });
+});
+
+route('POST', '/api/sellers', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!name) return send(res, 400, { error: 'SELLER_NEED_NAME' });
+  if (!username) return send(res, 400, { error: 'NEED_USERNAME' });
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  if (db.users.some((u) => u.username === username)) {
+    return send(res, 400, { error: 'USERNAME_TAKEN' });
+  }
+  const count = db.users.filter((u) => u.role === 'seller' && u.shopId === user.shopId).length;
+  if (count >= 5) return send(res, 400, { error: 'SELLER_LIMIT' });
+  let branch = null;
+  if (body.branchId) {
+    branch = db.branches.find((b) => b.id === body.branchId && b.shopId === user.shopId) || null;
+    if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  }
+  const seller = makeUser(username, password, 'seller', user.shopId);
+  seller.sellerName = name;
+  seller.sellerCode = genSellerCode(user.shopId);
+  if (branch) {
+    seller.branchId = branch.id;
+    seller.branchName = branch.name;
+  }
+  db.users.push(seller);
+  persist();
+  send(res, 200, {
+    ok: true,
+    seller: {
+      id: seller.id,
+      sellerName: seller.sellerName,
+      username: seller.username,
+      sellerCode: seller.sellerCode,
+      branchId: seller.branchId || null,
+      branchName: seller.branchName || null,
+      active: seller.active,
+      createdAt: seller.createdAt
+    }
+  });
+});
+
+route('POST', '/api/sellers/:id/toggle', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const seller = db.users.find(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  seller.active = !seller.active;
+  persist();
+  send(res, 200, { ok: true, seller: { id: seller.id, active: seller.active } });
+});
+
+route('POST', '/api/sellers/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.users.findIndex(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  const removed = db.users.splice(idx, 1)[0];
+  db.sessions = db.sessions.filter((s) => s.userId !== removed.id);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/sellers/:id/password', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const seller = db.users.find(
+    (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
+  );
+  if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  const body = await readBody(req);
+  const password = String(body.password || '');
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  seller.salt = crypto.randomBytes(8).toString('hex');
+  seller.passwordHash = hashPassword(password, seller.salt);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+/* ---- শাখা ---- */
+
+function branchStatsFor(shopId, start, monthStart, activeSales, shopPayments, shopEmis) {
+  const rows = [];
+  const branches = db.branches
+    .filter((b) => b.shopId === shopId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  if (branches.length === 0) return rows;
+  const statsFor = (id, name, active) => {
+    const mySales = activeSales.filter((s) => (s.branchId || null) === id);
+    const myToday = mySales.filter((s) => s.createdAt >= start);
+    const myMonth = mySales.filter((s) => s.createdAt >= monthStart);
+    const myPayments = shopPayments.filter(
+      (p) => (p.branchId || null) === id && p.createdAt >= monthStart
+    );
+    return {
+      id,
+      name,
+      active,
+      todayTotal: Math.round(myToday.reduce((a, s) => a + s.total, 0) * 100) / 100,
+      todayCount: myToday.length,
+      monthTotal: Math.round(myMonth.reduce((a, s) => a + s.total, 0) * 100) / 100,
+      monthDue:
+        Math.round(
+          myMonth.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
+        ) / 100,
+      monthCollected: Math.round(myPayments.reduce((a, p) => a + p.amount, 0) * 100) / 100
+    };
+  };
+  rows.push(statsFor(null, '__main__', true));
+  for (const b of branches) rows.push(statsFor(b.id, b.name, b.active !== false));
+  return rows;
+}
+
+route('GET', '/api/branches', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const branches = db.branches
+    .filter((b) => b.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((b) => ({
+      id: b.id,
+      name: b.name,
+      active: b.active !== false,
+      sellerCount: db.users.filter((u) => u.role === 'seller' && u.branchId === b.id).length,
+      saleCount: db.sales.filter((s) => s.shopId === user.shopId && s.branchId === b.id && !s.returned).length,
+      createdAt: b.createdAt
+    }));
+  send(res, 200, { branches, isSuper: shopOf(user).type === 'super' });
+});
+
+route('POST', '/api/branches', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  if (shopOf(user).type !== 'super') return send(res, 403, { error: 'BRANCH_ONLY_SUPER' });
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_BRANCH_NAME' });
+  const branch = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    active: true,
+    createdAt: Date.now()
+  };
+  db.branches.push(branch);
+  persist();
+  send(res, 200, { ok: true, branch });
+});
+
+route('POST', '/api/branches/:id/toggle', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const branch = db.branches.find((b) => b.id === req.params.id && b.shopId === user.shopId);
+  if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  branch.active = branch.active === false;
+  persist();
+  send(res, 200, { ok: true, branch });
+});
+
+route('POST', '/api/branches/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.branches.findIndex((b) => b.id === req.params.id && b.shopId === user.shopId);
+  if (idx === -1) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  const removed = db.branches.splice(idx, 1)[0];
+  for (const u of db.users) {
+    if (u.branchId === removed.id) {
+      u.branchId = null;
+      u.branchName = null;
+    }
+  }
+  persist();
+  send(res, 200, { ok: true });
+});
+
+/* ---- ওনার: দোকান ব্যবস্থাপনা ---- */
+
+route('GET', '/api/shops', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const shops = db.shops
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((s) => {
+      const shopUsers = db.users.filter((u) => u.shopId === s.id);
+      return { ...s, usernames: shopUsers.map((u) => u.username) };
+    });
+  send(res, 200, { shops });
+});
+
+route('GET', '/api/export', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const copy = { ...db, sessions: [] };
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="nexora-backup-' + stamp + '.json"',
+    'Cache-Control': 'no-cache'
+  });
+  res.end(JSON.stringify(copy, null, 2));
+});
+
+route('POST', '/api/shops', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  const phone = String(body.phone || '').trim();
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!name) return send(res, 400, { error: 'NEED_SHOP_NAME' });
+  if (!username) return send(res, 400, { error: 'NEED_USERNAME' });
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  if (db.users.some((u) => u.username === username)) {
+    return send(res, 400, { error: 'USERNAME_TAKEN' });
+  }
+  const type = body.type === 'small' ? 'small' : 'super';
+  const shop = {
+    id: crypto.randomUUID(),
+    name,
+    phone,
+    address: String(body.address || '').trim(),
+    type,
+    category: String(body.category || '').trim(),
+    active: true,
+    createdAt: Date.now()
+  };
+  db.shops.push(shop);
+  db.users.push(makeUser(username, password, 'shop', shop.id));
+  persist();
+  send(res, 200, { ok: true, shop });
+});
+
+route('POST', '/api/shops/:id/toggle', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const shop = db.shops.find((s) => s.id === req.params.id);
+  if (!shop) return send(res, 404, { error: 'SHOP_NOT_FOUND' });
+  shop.active = !shop.active;
+  persist();
+  send(res, 200, { ok: true, shop });
+});
+
+route('POST', '/api/shops/:id/credentials', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const shop = db.shops.find((s) => s.id === req.params.id);
+  if (!shop) return send(res, 404, { error: 'SHOP_NOT_FOUND' });
+  const body = await readBody(req);
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!username) return send(res, 400, { error: 'NEED_USERNAME' });
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  const taken = db.users.find((u) => u.username === username && u.shopId !== shop.id);
+  if (taken) return send(res, 400, { error: 'USERNAME_TAKEN' });
+  let shopUser = db.users.find((u) => u.role === 'shop' && u.shopId === shop.id);
+  if (!shopUser) {
+    shopUser = makeUser(username, password, 'shop', shop.id);
+    db.users.push(shopUser);
+  } else {
+    shopUser.username = username;
+    shopUser.salt = crypto.randomBytes(8).toString('hex');
+    shopUser.passwordHash = hashPassword(password, shopUser.salt);
+  }
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/shops/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['owner']);
+  if (!user) return;
+  const shop = db.shops.find((s) => s.id === req.params.id);
+  if (!shop) return send(res, 404, { error: 'SHOP_NOT_FOUND' });
+  db.shops = db.shops.filter((s) => s.id !== shop.id);
+  db.users = db.users.filter((u) => u.shopId !== shop.id);
+  db.products = db.products.filter((p) => p.shopId !== shop.id);
+  db.customers = db.customers.filter((c) => c.shopId !== shop.id);
+  db.sales = db.sales.filter((s) => s.shopId !== shop.id);
+  db.payments = db.payments.filter((p) => p.shopId !== shop.id);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+/* ---- প্রোডাক্ট / স্টক ---- */
+
+route('GET', '/api/products', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const search = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const barcode = (url.searchParams.get('barcode') || '').trim();
+  let items = db.products.filter((p) => p.shopId === user.shopId);
+  if (barcode) {
+    items = items.filter((p) => p.barcode === barcode);
+  } else if (search) {
+    items = items.filter(
+      (p) => p.name.toLowerCase().includes(search) || (p.barcode || '').includes(search)
+    );
+  }
+  items = items.slice().sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, { products: items });
+});
+
+route('POST', '/api/products', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_PRODUCT_NAME' });
+  const buyPrice = Number(body.buyPrice) || 0;
+  const sellPrice = Number(body.sellPrice) || 0;
+  const stock = Number(body.stock) || 0;
+  const barcode = String(body.barcode || '').trim();
+  const unit = String(body.unit || '').trim() || 'পিস';
+  let packSize = Math.floor(Number(body.packSize) || 1);
+  if (packSize < 1) packSize = 1;
+  const lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
+  const warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
+  if (barcode && db.products.some((p) => p.shopId === user.shopId && p.barcode === barcode)) {
+    return send(res, 400, { error: 'BARCODE_TAKEN' });
+  }
+  const product = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    barcode,
+    buyPrice,
+    sellPrice,
+    stock,
+    unit,
+    packSize,
+    lowStock,
+    warrantyMonths,
+    createdAt: Date.now()
+  };
+  db.products.push(product);
+  persist();
+  send(res, 200, { ok: true, product });
+});
+
+route('POST', '/api/products/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const product = db.products.find(
+    (p) => p.id === req.params.id && p.shopId === user.shopId
+  );
+  if (!product) return send(res, 404, { error: 'PRODUCT_NOT_FOUND' });
+  const body = await readBody(req);
+  if (body.name !== undefined) product.name = String(body.name).trim();
+  if (body.barcode !== undefined) product.barcode = String(body.barcode).trim();
+  if (body.buyPrice !== undefined) product.buyPrice = Number(body.buyPrice) || 0;
+  if (body.sellPrice !== undefined) product.sellPrice = Number(body.sellPrice) || 0;
+  if (body.stock !== undefined) product.stock = Number(body.stock) || 0;
+  if (body.unit !== undefined) product.unit = String(body.unit).trim() || 'পিস';
+  if (body.packSize !== undefined) {
+    let ps = Math.floor(Number(body.packSize) || 1);
+    if (ps < 1) ps = 1;
+    product.packSize = ps;
+  }
+  if (body.lowStock !== undefined) {
+    product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
+  }
+  if (body.warrantyMonths !== undefined) {
+    product.warrantyMonths = Math.max(0, Math.floor(Number(body.warrantyMonths) || 0));
+  }
+  persist();
+  send(res, 200, { ok: true, product });
+});
+
+route('POST', '/api/products/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  db.products = db.products.filter(
+    (p) => !(p.id === req.params.id && p.shopId === user.shopId)
+  );
+  persist();
+  send(res, 200, { ok: true });
+});
+
+/* ---- কাস্টমার ও বাকি ---- */
+
+route('GET', '/api/customers', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const search = (url.searchParams.get('q') || '').trim().toLowerCase();
+  let items = db.customers.filter((c) => c.shopId === user.shopId);
+  if (search) {
+    const memSearch = search.replace(/\s+/g, '');
+    items = items.filter(
+      (c) =>
+        c.name.toLowerCase().includes(search) ||
+        (c.phone || '').includes(search) ||
+        (c.membership || '').replace(/\s+/g, '').includes(memSearch)
+    );
+  }
+  items = items.slice().sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, { customers: items });
+});
+
+route('POST', '/api/customers', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_CUSTOMER_NAME' });
+  const customer = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    phone: String(body.phone || '').trim(),
+    address: String(body.address || '').trim(),
+    membership: genMembership(),
+    due: 0,
+    createdAt: Date.now()
+  };
+  db.customers.push(customer);
+  persist();
+  send(res, 200, { ok: true, customer });
+});
+
+route('POST', '/api/customers/:id/payment', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const customer = db.customers.find(
+    (c) => c.id === req.params.id && c.shopId === user.shopId
+  );
+  if (!customer) return send(res, 404, { error: 'CUSTOMER_NOT_FOUND' });
+  const body = await readBody(req);
+  const amount = Number(body.amount) || 0;
+  if (amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  customer.due = Math.round((customer.due - amount) * 100) / 100;
+  db.payments.push({
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    customerId: customer.id,
+    customerName: customer.name,
+    amount,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username,
+    sellerCode: user.sellerCode || null,
+    createdAt: Date.now()
+  });
+  persist();
+  send(res, 200, { ok: true, customer });
+});
+
+route('GET', '/api/customers/:id/ledger', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const customer = db.customers.find(
+    (c) => c.id === req.params.id && c.shopId === user.shopId
+  );
+  if (!customer) return send(res, 404, { error: 'CUSTOMER_NOT_FOUND' });
+  const dues = db.sales
+    .filter((s) => s.shopId === user.shopId && s.customerId === customer.id && s.type === 'due')
+    .map((s) => ({ type: 'due', amount: s.total, createdAt: s.createdAt }));
+  const pays = db.payments
+    .filter((p) => p.customerId === customer.id)
+    .map((p) => ({ type: 'payment', amount: p.amount, createdAt: p.createdAt }));
+  const devices = [];
+  for (const s of db.sales.filter(
+    (s) => s.shopId === user.shopId && s.customerId === customer.id && !s.returned
+  )) {
+    for (const it of s.items) {
+      if (it.imei || it.warrantyMonths > 0) {
+        devices.push({
+          saleId: s.id,
+          name: it.name,
+          qty: it.qty,
+          imei: it.imei || null,
+          warrantyMonths: it.warrantyMonths || 0,
+          warrantyEnd: it.warrantyEnd || null,
+          createdAt: s.createdAt
+        });
+      }
+    }
+  }
+  const entries = dues.concat(pays).sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, {
+    customer: {
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      membership: customer.membership,
+      due: customer.due
+    },
+    entries,
+    devices
+  });
+});
+
+/* ---- বিক্রি ---- */
+
+route('POST', '/api/sales', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (items.length === 0) return send(res, 400, { error: 'NO_ITEMS' });
+  const saleType = body.type === 'due' ? 'due' : body.type === 'emi' ? 'emi' : 'cash';
+  const paymentMethod = ['bkash', 'nagad', 'bank'].includes(body.paymentMethod)
+    ? body.paymentMethod
+    : 'cash';
+  const shop = shopOf(user);
+  if (saleType === 'emi' && shop.type !== 'super') {
+    return send(res, 403, { error: 'EMI_NOT_AVAILABLE' });
+  }
+  let emiDown = 0;
+  let emiMonths = 0;
+  if (saleType === 'emi') {
+    emiDown = Math.max(0, round2(Number(body.down) || 0));
+    emiMonths = Math.floor(Number(body.months) || 0);
+    if (emiMonths < 1 || emiMonths > 36) return send(res, 400, { error: 'BAD_MONTHS' });
+  }
+  let customer = null;
+  if (body.customerId) {
+    customer =
+      db.customers.find((c) => c.id === body.customerId && c.shopId === user.shopId) || null;
+  }
+  if ((saleType === 'due' || saleType === 'emi') && !customer) {
+    const name = String(body.customerName || '').trim();
+    if (!name) return send(res, 400, { error: 'NEED_DUE_CUSTOMER' });
+    const phone = String(body.customerPhone || '').trim();
+    customer = db.customers.find(
+      (c) => c.shopId === user.shopId && c.phone && phone && c.phone === phone
+    );
+    if (!customer) {
+      customer = {
+        id: crypto.randomUUID(),
+        shopId: user.shopId,
+        name,
+        phone,
+        address: '',
+        membership: genMembership(),
+        due: 0,
+        createdAt: Date.now()
+      };
+      db.customers.push(customer);
+    }
+  }
+
+  let total = 0;
+  let costTotal = 0;
+  const saleItems = [];
+  for (const item of items) {
+    const product = db.products.find(
+      (p) => p.id === item.productId && p.shopId === user.shopId
+    );
+    if (!product) return send(res, 400, { error: 'PRODUCT_NOT_FOUND' });
+    const qty = Number(item.qty) || 0;
+    if (qty <= 0) continue;
+    if (qty > product.stock) {
+      return send(res, 400, {
+        error: 'OUT_OF_STOCK',
+        params: { name: product.name, stock: product.stock }
+      });
+    }
+    const price = Number(item.price !== undefined ? item.price : product.sellPrice) || 0;
+    total += price * qty;
+    costTotal += product.buyPrice * qty;
+    saleItems.push({
+      productId: product.id,
+      name: product.name,
+      qty,
+      price,
+      cost: product.buyPrice,
+      imei: String(item.imei || '').trim() || null,
+      warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 0
+    });
+  }
+  if (saleItems.length === 0) return send(res, 400, { error: 'BAD_QTY' });
+
+  for (const item of saleItems) {
+    const product = db.products.find((p) => p.id === item.productId);
+    product.stock -= item.qty;
+  }
+
+  total = Math.round(total * 100) / 100;
+  if (saleType === 'emi' && emiDown > total) {
+    return send(res, 400, { error: 'BAD_DOWN' });
+  }
+  shop.receiptSeq = (shop.receiptSeq || 0) + 1;
+  const sale = {
+    id: crypto.randomUUID(),
+    receiptNo: 'INV-' + String(shop.receiptSeq).padStart(6, '0'),
+    shopId: user.shopId,
+    items: saleItems,
+    total,
+    cost: Math.round(costTotal * 100) / 100,
+    profit: Math.round((total - costTotal) * 100) / 100,
+    type: saleType,
+    paymentMethod,
+    customerId: customer ? customer.id : null,
+    customerName: customer ? customer.name : null,
+    membership: customer ? customer.membership : null,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username,
+    sellerCode: user.sellerCode || null,
+    branchId: user.branchId || null,
+    branchName: user.branchName || null,
+    createdAt: Date.now()
+  };
+  for (const si of saleItems) {
+    if (si.warrantyMonths > 0) {
+      const we = new Date(sale.createdAt);
+      we.setMonth(we.getMonth() + si.warrantyMonths);
+      si.warrantyEnd = we.getTime();
+    }
+  }
+  if (customer && saleType === 'due') {
+    customer.due = Math.round((customer.due + total) * 100) / 100;
+  }
+  db.sales.push(sale);
+  if (saleType === 'emi') {
+    const remaining = round2(total - emiDown);
+    const perInstall = Math.round((remaining / emiMonths) * 100) / 100;
+    const firstDue = new Date(sale.createdAt);
+    firstDue.setMonth(firstDue.getMonth() + 1);
+    const emi = {
+      id: crypto.randomUUID(),
+      shopId: user.shopId,
+      saleId: sale.id,
+      customerId: customer ? customer.id : null,
+      customerName: customer ? customer.name : null,
+      membership: customer ? customer.membership : null,
+      total,
+      down: emiDown,
+      months: emiMonths,
+      perInstall,
+      paidAmount: emiDown,
+      paidCount: 0,
+      remaining,
+      status: remaining <= 0 ? 'completed' : 'active',
+      nextDue: remaining <= 0 ? null : firstDue.getTime(),
+      method: paymentMethod,
+      payments: emiDown > 0 ? [{ date: sale.createdAt, amount: emiDown, method: paymentMethod }] : [],
+      createdAt: sale.createdAt
+    };
+    sale.emiId = emi.id;
+    db.emis.push(emi);
+  }
+  persist();
+  send(res, 200, { ok: true, sale, emi: saleType === 'emi' ? db.emis[db.emis.length - 1] : null });
+});
+
+route('POST', '/api/sales/:id/return', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const sale = db.sales.find(
+    (s) => s.id === req.params.id && s.shopId === user.shopId
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  if (sale.returned) return send(res, 400, { error: 'ALREADY_RETURNED' });
+  sale.returned = true;
+  sale.returnedAt = Date.now();
+  for (const item of sale.items) {
+    const product = db.products.find((p) => p.id === item.productId);
+    if (product) product.stock += item.qty;
+  }
+  if (sale.type === 'due' && sale.customerId) {
+    const customer = db.customers.find((c) => c.id === sale.customerId);
+    if (customer) {
+      customer.due = Math.round((customer.due - sale.total) * 100) / 100;
+    }
+  }
+  if (sale.emiId) {
+    const plan = db.emis.find((e) => e.id === sale.emiId);
+    if (plan) {
+      plan.status = 'cancelled';
+      plan.remaining = 0;
+      plan.nextDue = null;
+    }
+  }
+  persist();
+  send(res, 200, { ok: true, sale });
+});
+
+route('GET', '/api/sales', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'today';
+  let start = 0;
+  const now = new Date();
+  if (range === 'today') {
+    start = todayStart();
+  } else if (range === 'week') {
+    start = todayStart() - 6 * 24 * 3600 * 1000;
+  } else if (range === 'month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  }
+  const sales = db.sales
+    .filter((s) => s.shopId === user.shopId && s.createdAt >= start)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, { sales });
+});
+
+route('GET', '/api/sales/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const sale = db.sales.find(
+    (s) => s.id === req.params.id && s.shopId === user.shopId
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { sale });
+});
+
+/* ---- খরচ ---- */
+
+route('GET', '/api/expenses', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const expenses = db.expenses
+    .filter((e) => e.shopId === user.shopId && e.createdAt >= start)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const total = Math.round(expenses.reduce((a, e) => a + e.amount, 0) * 100) / 100;
+  send(res, 200, { expenses, total });
+});
+
+route('POST', '/api/expenses', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!amount || amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  const note = String(body.note || '').trim();
+  const expense = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    note,
+    amount,
+    createdAt: Date.now()
+  };
+  db.expenses.push(expense);
+  persist();
+  send(res, 200, { ok: true, expense });
+});
+
+route('POST', '/api/expenses/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.expenses.findIndex(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'NOT_FOUND' });
+  db.expenses.splice(idx, 1);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+/* ---- CSV এক্সপোর্ট ---- */
+
+function csvCell(v) {
+  const s = String(v == null ? '' : v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function csvRow(cells) {
+  return cells.map(csvCell).join(',') + '\r\n';
+}
+
+function csvStart(res, filename) {
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="' + filename + '"',
+    'Cache-Control': 'no-cache'
+  });
+  res.write('\ufeff');
+}
+
+route('GET', '/api/export/sales.csv', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const sales = db.sales
+    .filter((s) => s.shopId === user.shopId && s.createdAt >= start)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  csvStart(res, 'nexora-sales.csv');
+  res.write(csvRow(['Date', 'Products', 'Total', 'Type', 'Payment', 'Customer', 'Profit', 'Returned']));
+  for (const s of sales) {
+    res.write(csvRow([
+      new Date(s.createdAt).toISOString(),
+      s.items.map((i) => i.name + ' x' + i.qty).join('; '),
+      s.total,
+      s.type === 'due' ? 'Due' : 'Cash',
+      s.type === 'cash' ? (s.paymentMethod || 'cash') : '',
+      s.customerName || '',
+      s.profit,
+      s.returned ? 'Yes' : 'No'
+    ]));
+  }
+  res.end();
+});
+
+route('GET', '/api/export/expenses.csv', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  const url = new URL(req.url, 'http://x');
+  const range = url.searchParams.get('range') || 'month';
+  let start = 0;
+  if (range === 'today') start = todayStart();
+  else if (range === 'week') start = todayStart() - 6 * 24 * 3600 * 1000;
+  else {
+    const n = new Date();
+    start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  }
+  const expenses = db.expenses
+    .filter((e) => e.shopId === user.shopId && e.createdAt >= start)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  csvStart(res, 'nexora-expenses.csv');
+  res.write(csvRow(['Date', 'Description', 'Amount']));
+  for (const e of expenses) {
+    res.write(csvRow([new Date(e.createdAt).toISOString(), e.note, e.amount]));
+  }
+  res.end();
+});
+
+/* ---- মোবাইল স্ক্যানার সেশন ---- */
+
+const scanSessions = new Map();
+
+function cleanScanSessions() {
+  const now = Date.now();
+  for (const [token, session] of scanSessions) {
+    if (now - session.createdAt > 30 * 60 * 1000) scanSessions.delete(token);
+  }
+}
+
+route('POST', '/api/scan/session', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  if (!user.shopId) return send(res, 403, { error: 'NO_PERMISSION' });
+  cleanScanSessions();
+  const token = crypto.randomBytes(12).toString('hex');
+  scanSessions.set(token, {
+    shopId: user.shopId,
+    queue: [],
+    everPushed: false,
+    createdAt: Date.now()
+  });
+  send(res, 200, { ok: true, token });
+});
+
+route('GET', '/api/scan/:token/info', async (req, res) => {
+  cleanScanSessions();
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const shop = db.shops.find((s) => s.id === session.shopId);
+  session.everConnected = true;
+  send(res, 200, { shopName: shop ? shop.name : '' });
+});
+
+route('POST', '/api/scan/:token', async (req, res) => {
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const body = await readBody(req);
+  const code = String(body.code || '').trim();
+  if (code) {
+    session.queue.push(code);
+    if (session.queue.length > 50) session.queue.shift();
+    session.everPushed = true;
+  }
+  send(res, 200, { ok: true });
+});
+
+route('GET', '/api/scan/:token/pull', async (req, res) => {
+  const session = scanSessions.get(req.params.token);
+  if (!session) return send(res, 404, { error: 'SCAN_SESSION_GONE' });
+  const codes = session.queue.splice(0, session.queue.length);
+  send(res, 200, { codes, connected: session.everPushed || session.everConnected });
+});
+
+route('POST', '/api/scan/:token/close', async (req, res) => {
+  scanSessions.delete(req.params.token);
+  send(res, 200, { ok: true });
+});
+
+/* ---- কিস্তি (EMI) ---- */
+
+route('GET', '/api/emis', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emis = db.emis
+    .filter((e) => e.shopId === user.shopId)
+    .sort((a, b) => {
+      const ar = a.status === 'active' ? 0 : 1;
+      const br = b.status === 'active' ? 0 : 1;
+      if (ar !== br) return ar - br;
+      if (ar === 0) return (a.nextDue || 0) - (b.nextDue || 0);
+      return b.createdAt - a.createdAt;
+    });
+  send(res, 200, { emis });
+});
+
+route('GET', '/api/emis/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emi = db.emis.find((e) => e.id === req.params.id && e.shopId === user.shopId);
+  if (!emi) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { emi });
+});
+
+route('POST', '/api/emis/:id/pay', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const emi = db.emis.find((e) => e.id === req.params.id && e.shopId === user.shopId);
+  if (!emi) return send(res, 404, { error: 'NOT_FOUND' });
+  if (emi.status !== 'active') return send(res, 400, { error: 'EMI_DONE' });
+  const body = await readBody(req);
+  let amount = round2(Number(body.amount) || 0);
+  if (amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  amount = Math.min(amount, emi.remaining);
+  const method = ['bkash', 'nagad', 'bank'].includes(body.method) ? body.method : 'cash';
+  emi.paidAmount = round2(emi.paidAmount + amount);
+  emi.remaining = round2(emi.total - emi.paidAmount);
+  emi.paidCount =
+    emi.perInstall > 0
+      ? Math.min(emi.months, Math.floor((emi.paidAmount - emi.down) / emi.perInstall + 1e-9))
+      : emi.months;
+  emi.payments.push({
+    date: Date.now(),
+    amount,
+    method,
+    sellerId: user.id,
+    sellerName: user.sellerName || user.username
+  });
+  if (emi.remaining <= 0) {
+    emi.status = 'completed';
+    emi.nextDue = null;
+  } else {
+    const nd = new Date(emi.createdAt);
+    nd.setMonth(nd.getMonth() + emi.paidCount + 1);
+    emi.nextDue = nd.getTime();
+  }
+  persist();
+  send(res, 200, { ok: true, emi });
+});
+
+/* ---- অটো ব্যাকআপ তালিকা ---- */
+
+route('GET', '/api/backups', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  try {
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('backup-') && f.endsWith('.json'))
+      .sort()
+      .reverse();
+    const backups = files.map((f) => {
+      const st = fs.statSync(path.join(BACKUP_DIR, f));
+      return { name: f, size: st.size, time: st.mtimeMs };
+    });
+    send(res, 200, { backups, lastBackup: backups[0] || null });
+  } catch (err) {
+    send(res, 200, { backups: [], lastBackup: null });
+  }
+});
+
+/* ---- রিপোর্ট ---- */
+
+route('GET', '/api/reports', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const shopSales = db.sales.filter((s) => s.shopId === user.shopId);
+  const shopPayments = db.payments.filter((p) => p.shopId === user.shopId);
+
+  const activeSales = shopSales.filter((s) => !s.returned);
+  const start = todayStart();
+  const today = activeSales.filter((s) => s.createdAt >= start);
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const month = activeSales.filter((s) => s.createdAt >= monthStart);
+
+  const byMethod = (list) => {
+    const m = { cash: 0, bkash: 0, nagad: 0, bank: 0 };
+    for (const s of list) {
+      if (s.type !== 'cash') continue;
+      const k = ['bkash', 'nagad', 'bank'].includes(s.paymentMethod) ? s.paymentMethod : 'cash';
+      m[k] = Math.round((m[k] + s.total) * 100) / 100;
+    }
+    return m;
+  };
+
+  const sum = (list) => ({
+    total: Math.round(list.reduce((a, s) => a + s.total, 0) * 100) / 100,
+    cash:
+      Math.round(
+        list.filter((s) => s.type === 'cash').reduce((a, s) => a + s.total, 0) * 100
+      ) / 100,
+    due:
+      Math.round(
+        list.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
+      ) / 100,
+    emi:
+      Math.round(
+        list.filter((s) => s.type === 'emi').reduce((a, s) => a + s.total, 0) * 100
+      ) / 100,
+    profit: Math.round(list.reduce((a, s) => a + s.profit, 0) * 100) / 100,
+    count: list.length
+  });
+
+  const totalDue = Math.round(
+    db.customers
+      .filter((c) => c.shopId === user.shopId)
+      .reduce((a, c) => a + Math.max(0, c.due), 0) * 100
+  ) / 100;
+
+  const stockValue = Math.round(
+    db.products
+      .filter((p) => p.shopId === user.shopId)
+      .reduce((a, p) => a + p.buyPrice * p.stock, 0) * 100
+  ) / 100;
+
+  const lowStockAll = db.products
+    .filter((p) => p.shopId === user.shopId && p.stock <= (p.lowStock || 5))
+    .sort((a, b) => a.stock - b.stock);
+  const lowStock = lowStockAll.slice(0, 20);
+  const lowStockCount = lowStockAll.length;
+
+  const shopExpenses = db.expenses.filter((e) => e.shopId === user.shopId);
+  const todayExpense = Math.round(
+    shopExpenses.filter((e) => e.createdAt >= start).reduce((a, e) => a + e.amount, 0) * 100
+  ) / 100;
+  const monthExpense = Math.round(
+    shopExpenses.filter((e) => e.createdAt >= monthStart).reduce((a, e) => a + e.amount, 0) * 100
+  ) / 100;
+  const monthNet = Math.round((month.reduce((a, s) => a + s.profit, 0) - monthExpense) * 100) / 100;
+
+  const shopEmis = db.emis.filter((e) => e.shopId === user.shopId);
+  const emiPayments = shopEmis.reduce((a, e) => a.concat(e.payments || []), []);
+  const todayEmi = Math.round(
+    emiPayments.filter((p) => p.date >= start).reduce((a, p) => a + p.amount, 0) * 100
+  ) / 100;
+  const monthEmi = Math.round(
+    emiPayments.filter((p) => p.date >= monthStart).reduce((a, p) => a + p.amount, 0) * 100
+  ) / 100;
+  const emiOutstanding = Math.round(
+    shopEmis.filter((e) => e.status === 'active').reduce((a, e) => a + Math.max(0, e.remaining), 0) * 100
+  ) / 100;
+  const emiActiveCount = shopEmis.filter((e) => e.status === 'active').length;
+  const lastBackup = lastBackupInfo();
+
+  const topProducts = {};
+  for (const s of activeSales) {
+    for (const item of s.items) {
+      if (!topProducts[item.name]) topProducts[item.name] = { name: item.name, qty: 0, amount: 0 };
+      topProducts[item.name].qty += item.qty;
+      topProducts[item.name].amount += item.qty * item.price;
+    }
+  }
+  const bestSellers = Object.values(topProducts)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 10);
+
+  const recentPayments = shopPayments
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 10);
+
+  const sellerUsers = db.users.filter(
+    (u) => u.shopId === user.shopId && (u.role === 'seller' || u.role === 'shop')
+  );
+  const sellerStats = sellerUsers
+    .map((u) => {
+      const mySales = activeSales.filter((s) => s.sellerId === u.id);
+      const myToday = mySales.filter((s) => s.createdAt >= start);
+      const myMonth = mySales.filter((s) => s.createdAt >= monthStart);
+      const myPayments = shopPayments.filter(
+        (p) => p.sellerId === u.id && p.createdAt >= monthStart
+      );
+      return {
+        id: u.id,
+        name: u.sellerName || u.username,
+        code: u.sellerCode || null,
+        role: u.role,
+        active: u.active,
+        todayTotal: Math.round(myToday.reduce((a, s) => a + s.total, 0) * 100) / 100,
+        todayCount: myToday.length,
+        monthTotal: Math.round(myMonth.reduce((a, s) => a + s.total, 0) * 100) / 100,
+        monthDue:
+          Math.round(
+            myMonth.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
+          ) / 100,
+        monthCollected:
+          Math.round(myPayments.reduce((a, p) => a + p.amount, 0) * 100) / 100,
+        monthEmiCollected:
+          Math.round(
+            shopEmis
+              .reduce((a, e) => a.concat(e.payments || []), [])
+              .filter((p) => p.sellerId === u.id && p.date >= monthStart)
+              .reduce((a, p) => a + p.amount, 0) * 100
+          ) / 100
+      };
+    })
+    .sort((a, b) => b.monthTotal - a.monthTotal);
+
+  const branchStats = branchStatsFor(user.shopId, start, monthStart, activeSales, shopPayments, shopEmis);
+
+  send(res, 200, {
+    today: sum(today),
+    month: sum(month),
+    allTime: sum(activeSales),
+    todayMethods: byMethod(today),
+    monthMethods: byMethod(month),
+    totalDue,
+    stockValue,
+    productCount: db.products.filter((p) => p.shopId === user.shopId).length,
+    customerCount: db.customers.filter((c) => c.shopId === user.shopId).length,
+    lowStock,
+    lowStockCount,
+    todayExpense,
+    monthExpense,
+    monthNet,
+    todayEmi,
+    monthEmi,
+    emiOutstanding,
+    emiActiveCount,
+    lastBackup,
+    sellerStats,
+    branchStats,
+    bestSellers,
+    recentPayments
+  });
+});
+
+/* ---- স্ট্যাটিক ফাইল ---- */
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8'
+};
+
+function serveStatic(res, filePath) {
+  fs.readFile(filePath, (err, data) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('পাওয়া যায়নি');
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const noCache = ['.html', '.js', '.css'].includes(ext);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': noCache ? 'no-store' : 'public, max-age=86400'
+    });
+    res.end(data);
+  });
+}
+
+/* ---- সার্ভার ---- */
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x');
+    const pathname = decodeURIComponent(url.pathname);
+
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const match = r.regex.exec(pathname);
+      if (match) {
+        req.params = {};
+        r.keys.forEach((k, i) => {
+          req.params[k] = match[i + 1];
+        });
+        return await r.handler(req, res);
+      }
+    }
+
+    if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+      let filePath = path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
+      if (!filePath.startsWith(PUBLIC_DIR)) {
+        res.writeHead(403);
+        return res.end('নিষিদ্ধ');
+      }
+      return serveStatic(res, filePath);
+    }
+
+    send(res, 404, { error: 'NOT_FOUND' });
+  } catch (err) {
+    console.error(err);
+    send(res, 400, { error: err.message || 'SERVER_ERROR' });
+  }
+});
+
+load();
+autoBackup();
+server.listen(PORT, () => {
+  console.log('');
+  console.log('  নেক্সোরা এসএমই চালু হয়েছে');
+  console.log('  ঠিকানা: http://localhost:' + PORT);
+  console.log('  ওনার লগইন → ইউজারনেম: ' + OWNER_USERNAME + ' | পাসওয়ার্ড: ' + OWNER_PASSWORD);
+  console.log('');
+});
