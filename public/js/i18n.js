@@ -269,6 +269,11 @@ const I18N = {
     thCustomer: 'কাস্টমার',
     thTime: 'সময়',
     thReceiptNo: 'রিসিট নং',
+    qaScanReceipt: 'রিসিট স্ক্যান',
+    scanReceiptTitle: 'রিসিটের QR স্ক্যান',
+    scanReceiptHint: 'রিসিটে ছাপানো QR কোডটি স্ক্যান করুন — সেই সেলের পুরো রেকর্ড দেখা যাবে',
+    scanNotReceipt: 'এটি রিসিটের QR কোড নয় — আবার রিসিটের QR স্ক্যান করুন',
+    saleRecordTitle: 'সেলের রেকর্ড',
 
     newSaleTitle: '🛒 নতুন বিক্রি',
     barcodePh: 'বারকোড স্ক্যান করুন বা লিখুন (Enter)',
@@ -686,6 +691,11 @@ const I18N = {
     thCustomer: 'Customer',
     thTime: 'Time',
     thReceiptNo: 'Receipt no',
+    qaScanReceipt: 'Scan receipt',
+    scanReceiptTitle: 'Scan receipt QR',
+    scanReceiptHint: 'Scan the QR code printed on the receipt to view the full sale record',
+    scanNotReceipt: 'This is not a receipt QR code — scan the QR on a receipt',
+    saleRecordTitle: 'Sale record',
 
     newSaleTitle: '🛒 New Sale',
     barcodePh: 'Scan or type barcode (Enter)',

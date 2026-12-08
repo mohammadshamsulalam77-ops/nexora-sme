@@ -597,6 +597,11 @@ async function run() {
     assert(serverSrc.includes("receiptNo: 'INV-'"), 'সার্ভারে রিসিট নম্বর তৈরি হয়');
     const rcptSrc = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
+    assert(rcptSrc.includes('rcpt=') && rcptSrc.includes('createDataURL'), 'রিসিটে QR কোড তৈরি হয়');
+    assert(appTxt.includes('scanReceiptQr') && appTxt.includes('showSaleRecord') && appTxt.includes('qaScanReceipt'), 'ড্যাশবোর্ডে রিসিট-স্ক্যান ও রেকর্ড ভিউ কোডে আছে');
+    assert(i18nFull.includes('scanReceiptTitle') && i18nFull.includes('saleRecordTitle') && i18nFull.includes('scanNotReceipt'), 'রিসিট-স্ক্যান ভাষা কী আছে');
+    assert(serverSrc.includes("route('GET', '/api/sales/:id'"), 'সেল-রেকর্ড API কোডে আছে');
+    assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
 
@@ -673,6 +678,14 @@ async function run() {
     token = smallToken;
     r = await api('GET', '/api/branches');
     assert(r.status === 200 && r.data.branches.length === 0, 'ছোট দোকানে শাখা তালিকা ফাঁকা');
+
+    token = superToken;
+    r = await api('POST', '/api/sales', { items: [{ productId: oilId, qty: 1, price: 130 }], type: 'cash' });
+    assert(r.status === 200 && /^INV-\d{6}$/.test(r.data.sale.receiptNo), 'রিসিট QR: সেল তৈরি হয়');
+    r = await api('GET', '/api/sales/' + r.data.sale.id);
+    assert(r.status === 200 && r.data.sale.sellerName && r.data.sale.receiptNo, 'রিসিটের QR স্ক্যানে রেকর্ড আসে (/api/sales/:id)');
+    r = await api('GET', '/api/sales/00000000-0000-0000-0000-000000000000');
+    assert(r.status === 404, 'ভুল রিসিট আইডিতে 404');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

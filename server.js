@@ -1034,6 +1034,16 @@ route('GET', '/api/sales', async (req, res) => {
   send(res, 200, { sales });
 });
 
+route('GET', '/api/sales/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const sale = db.sales.find(
+    (s) => s.id === req.params.id && s.shopId === user.shopId
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { sale });
+});
+
 /* ---- খরচ ---- */
 
 route('GET', '/api/expenses', async (req, res) => {
