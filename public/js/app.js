@@ -140,7 +140,7 @@ function enterApp() {
   $('#app-view').classList.remove('hidden');
   $('#topbar-username').textContent =
     me.role === 'seller' && me.sellerName
-      ? me.sellerName + (me.sellerCode ? ' · ' + me.sellerCode : '')
+      ? me.sellerName + (me.sellerCode ? ' · ' + me.sellerCode : '') + (me.branchName ? ' · ' + me.branchName : '')
       : me.username;
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   buildNav();
@@ -169,6 +169,7 @@ function buildNav() {
           ['customers', 'navCustomers'],
           ['expenses', 'navExpenses'],
           ['emi', 'navEmi'],
+          ...(me.shop && me.shop.type === 'super' ? [['branches', 'navBranches']] : []),
           ['sellers', 'navSellers'],
           ['sales', 'navSales']
         ];
@@ -205,6 +206,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'expenses') renderExpenses();
   else if (currentTab === 'emi') renderEmi();
   else if (currentTab === 'sellers') renderSellers();
+  else if (currentTab === 'branches') renderBranches();
   else if (currentTab === 'sales') renderSales();
 }
 
@@ -245,13 +247,14 @@ async function renderShops() {
           ? '<p style="color:var(--muted)">' + esc(t('noShops')) + '</p>'
           : `<div class="table-wrap"><table>
               <thead><tr>
-                <th>${esc(t('thShopName'))}</th><th>${esc(t('thPhone'))}</th><th>${esc(t('thUsername'))}</th>
+                <th>${esc(t('thShopName'))}</th><th>${esc(t('shopTypeLabel'))}</th><th>${esc(t('thPhone'))}</th><th>${esc(t('thUsername'))}</th>
                 <th>${esc(t('thStatus'))}</th><th>${esc(t('thDate'))}</th><th>${esc(t('thActions'))}</th>
               </tr></thead>
               <tbody>
                 ${shops.map((s) => `
                   <tr>
                     <td><strong>${esc(s.name)}</strong></td>
+                    <td><span class="badge ${s.type === 'small' ? 'badge-orange' : 'badge-purple'}">${esc(t(s.type === 'small' ? 'typeSmall' : 'typeSuper'))}</span>${s.category ? `<br /><small style="color:var(--muted)">${esc(t(s.category))}</small>` : ''}</td>
                     <td dir="ltr">${esc(s.phone || '—')}</td>
                     <td dir="ltr">${s.usernames.map(esc).join(', ') || '—'}</td>
                     <td>${s.active
@@ -329,6 +332,15 @@ async function renderNewShop() {
           <div><label>${esc(t('shopName'))} *</label><input name="name" required placeholder="${esc(t('shopNamePh'))}" /></div>
           <div><label>${esc(t('shopPhone'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
           <div><label>${esc(t('shopAddress'))}</label><input name="address" placeholder="${esc(t('addressPh'))}" /></div>
+          <div>
+            <label>${esc(t('shopTypeLabel'))} *</label>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 2px">
+              <label style="font-weight:600"><input type="radio" name="shopType" value="super" checked onchange="shopTypeChanged()" /> ${esc(t('typeSuper'))}</label>
+              <label style="font-weight:600"><input type="radio" name="shopType" value="small" onchange="shopTypeChanged()" /> ${esc(t('typeSmall'))}</label>
+            </div>
+            <small id="type-note" style="color:var(--muted)"></small>
+          </div>
+          <div><label>${esc(t('categoryLabel'))}</label><select name="category" id="shop-category"></select></div>
           <div><label>${esc(t('loginUsername'))} *</label><input name="username" required dir="ltr" autocomplete="off" /></div>
           <div><label>${esc(t('loginPassword'))} *</label><input name="password" required dir="ltr" autocomplete="new-password" /></div>
         </div>
@@ -338,11 +350,22 @@ async function renderNewShop() {
       </form>
       <p style="margin-top:12px;color:var(--muted);font-size:13.5px">${esc(t('newShopHint'))}</p>
     </div>`;
+  const COMMON_CATS = ['catTeaStall', 'catClothing', 'catBakery', 'catRestaurant', 'catPharmacy', 'catMobile', 'catCosmetic', 'catHardware'];
+  window.shopTypeChanged = () => {
+    const small = ($('#shop-form').querySelector('input[name="shopType"]:checked') || {}).value === 'small';
+    $('#type-note').textContent = t(small ? 'typeSmallNote' : 'typeSuperNote');
+    const sel = $('#shop-category');
+    const cats = small ? ['catGrocery'].concat(COMMON_CATS) : ['catSupermarket'].concat(COMMON_CATS);
+    sel.innerHTML = cats.map((c) => '<option value="' + c + '">' + esc(t(c)) + '</option>').join('');
+  };
+  shopTypeChanged();
   $('#shop-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
       const body = Object.fromEntries(fd.entries());
+      body.type = fd.get('shopType');
+      body.category = fd.get('category') || '';
       await api('/api/shops', { method: 'POST', body });
       toast(t('shopCreatedToast'));
       navigate('shops');
@@ -453,6 +476,31 @@ async function renderDashboard() {
             </tbody></table></div>`}
       </div>
 
+      ${(r.branchStats || []).length > 0
+        ? `<div class="card">
+            <h3>${esc(t('branchStatsTitle'))}</h3>
+            <div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('branchCol'))}</th>
+                <th class="ta-r">${esc(t('sellerTodayCol'))}</th>
+                <th class="ta-r">${esc(t('sellerMonthCol'))}</th>
+                <th class="ta-r">${esc(t('sellerDueRaised'))}</th>
+                <th class="ta-r">${esc(t('sellerDueCollected'))}</th>
+              </tr></thead>
+              <tbody>
+                ${r.branchStats.map((b) => `
+                  <tr>
+                    <td><strong>${esc(b.id ? b.name : t('branchMainTag'))}</strong>${!b.active ? ` <span class="badge badge-red">${esc(t('sellerInactiveBadge'))}</span>` : ''}</td>
+                    <td class="ta-r">${taka(b.todayTotal)} <small style="color:var(--muted)">(${fmt(b.todayCount)})</small></td>
+                    <td class="ta-r"><strong>${taka(b.monthTotal)}</strong></td>
+                    <td class="ta-r" style="color:${b.monthDue > 0 ? 'var(--red)' : 'var(--muted)'}">${taka(b.monthDue)}</td>
+                    <td class="ta-r" style="color:var(--green)">${taka(b.monthCollected)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>`
+        : ''}
+
       ${(r.sellerStats || []).length > 0
         ? `<div class="card">
             <h3>${esc(t('sellerStatsTitle'))}</h3>
@@ -518,6 +566,7 @@ async function renderPOS(keepCart = false) {
     cart = [];
     saleType = 'cash';
   }
+  const isSmall = me.shop && me.shop.type === 'small';
   $('#main').innerHTML = `
     <div class="pos-grid">
       <div class="card">
@@ -537,11 +586,18 @@ async function renderPOS(keepCart = false) {
         <label style="margin-top:10px">${esc(t('custSearchLabel'))}</label>
         <input id="cust-search" placeholder="${esc(t('custSearchPh'))}" autocomplete="off" />
         <div class="search-results" id="cust-results"></div>
+        <div id="cust-new" class="hidden">
+          <label>${esc(t('custNewTitle'))}</label>
+          <input id="cust-new-name" placeholder="${esc(t('customerNamePh'))}" />
+          <label style="margin-top:8px">${esc(t('customerPhoneLabel'))}</label>
+          <input id="cust-new-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
+          <div class="form-actions"><button type="button" class="btn btn-blue btn-block" id="cust-new-btn">${esc(t('custNewBtn'))}</button></div>
+        </div>
         <div id="cust-selected" class="hidden"></div>
         <div class="sale-type">
           <button type="button" id="type-cash" class="active-cash">${esc(t('cashSale'))}</button>
           <button type="button" id="type-due">${esc(t('dueSale'))}</button>
-          <button type="button" id="type-emi">${esc(t('saleTypeEmi'))}</button>
+          ${isSmall ? '' : `<button type="button" id="type-emi">${esc(t('saleTypeEmi'))}</button>`}
         </div>
         <div id="method-fields" style="margin-top:10px">
           <label>${esc(t('payMethodLabel'))}</label>
@@ -552,21 +608,8 @@ async function renderPOS(keepCart = false) {
             <option value="bank">${esc(t('methodBank'))}</option>
           </select>
         </div>
-        <div id="due-fields" class="hidden">
-          <label>${esc(t('customerNameLabel'))} *</label>
-          <input id="due-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
-          <datalist id="customer-list">
-            ${customers.map((c) => `<option value="${esc(c.name)}">${esc(c.phone || '')}</option>`).join('')}
-          </datalist>
-          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
-          <input id="due-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
-        </div>
         <div id="emi-fields" class="hidden">
-          <label>${esc(t('customerNameLabel'))} *</label>
-          <input id="emi-name" list="customer-list" placeholder="${esc(t('customerNamePh'))}" />
-          <label style="margin-top:10px">${esc(t('customerPhoneLabel'))}</label>
-          <input id="emi-phone" dir="ltr" placeholder="${esc(t('phonePh'))}" />
-          <label style="margin-top:10px">${esc(t('emiDownLabel'))}</label>
+          <label>${esc(t('emiDownLabel'))}</label>
           <input id="emi-down" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('emiDownPh'))}" />
           <label style="margin-top:10px">${esc(t('emiMonthsLabel'))} *</label>
           <input id="emi-months" type="number" min="1" max="36" step="1" dir="ltr" placeholder="${esc(t('emiMonthsPh'))}" />
@@ -592,9 +635,11 @@ async function renderPOS(keepCart = false) {
   $('#scan-btn').addEventListener('click', openScanner);
   $('#pos-search').addEventListener('input', () => renderSearchResults());
   $('#cust-search').addEventListener('input', () => renderCustResults());
+  $('#cust-new-btn').addEventListener('click', createAndPickCustomer);
   $('#type-cash').addEventListener('click', () => setSaleType('cash'));
   $('#type-due').addEventListener('click', () => setSaleType('due'));
-  $('#type-emi').addEventListener('click', () => setSaleType('emi'));
+  const emiBtn = $('#type-emi');
+  if (emiBtn) emiBtn.addEventListener('click', () => setSaleType('emi'));
   $('#submit-sale').addEventListener('click', submitSale);
   renderSearchResults();
   renderCustResults();
@@ -606,19 +651,11 @@ function setSaleType(type) {
   saleType = type;
   $('#type-cash').className = type === 'cash' ? 'active-cash' : '';
   $('#type-due').className = type === 'due' ? 'active-due' : '';
-  $('#type-emi').className = type === 'emi' ? 'active-emi' : '';
-  $('#due-fields').classList.toggle('hidden', type !== 'due');
+  const emiBtn = $('#type-emi');
+  if (emiBtn) emiBtn.className = type === 'emi' ? 'active-emi' : '';
   $('#emi-fields').classList.toggle('hidden', type !== 'emi');
   const mf = $('#method-fields');
   if (mf) mf.classList.toggle('hidden', type !== 'cash' && type !== 'emi');
-  if (selectedCustomer && (type === 'due' || type === 'emi')) fillCustomerFields();
-}
-
-function fillCustomerFields() {
-  const nameEl = saleType === 'emi' ? $('#emi-name') : $('#due-name');
-  const phoneEl = saleType === 'emi' ? $('#emi-phone') : $('#due-phone');
-  if (nameEl) nameEl.value = selectedCustomer.name;
-  if (phoneEl) phoneEl.value = selectedCustomer.phone || '';
 }
 
 function renderCustResults() {
@@ -636,12 +673,23 @@ function renderCustResults() {
         )
         .slice(0, 8)
     : [];
+  const newBox = $('#cust-new');
   if (list.length === 0) {
     box.innerHTML = q
       ? '<p style="padding:8px;color:var(--muted)">' + esc(t('custNoMatch')) + '</p>'
       : '';
+    if (newBox) {
+      if (q.length >= 2) {
+        newBox.classList.remove('hidden');
+        const nameEl = $('#cust-new-name');
+        if (nameEl && !nameEl.value && !/^[0-9+\-\s]+$/.test(q)) nameEl.value = ($('#cust-search').value || '').trim();
+      } else {
+        newBox.classList.add('hidden');
+      }
+    }
     return;
   }
+  if (newBox) newBox.classList.add('hidden');
   box.innerHTML = list
     .map(
       (c) => `<div class="search-result-row" onclick="selectCustomer('${c.id}')">
@@ -662,8 +710,29 @@ window.selectCustomer = (id) => {
   $('#cust-search').value = '';
   renderCustResults();
   renderCustSelected();
-  if (saleType === 'due' || saleType === 'emi') fillCustomerFields();
 };
+
+async function createAndPickCustomer() {
+  const name = ($('#cust-new-name').value || '').trim();
+  if (!name) return toast(t('err.NEED_DUE_CUSTOMER'), true);
+  try {
+    const { customer } = await api('/api/customers', {
+      method: 'POST',
+      body: { name, phone: ($('#cust-new-phone').value || '').trim() }
+    });
+    customers.unshift(customer);
+    selectedCustomer = customer;
+    $('#cust-search').value = '';
+    $('#cust-new-name').value = '';
+    $('#cust-new-phone').value = '';
+    $('#cust-new').classList.add('hidden');
+    renderCustResults();
+    renderCustSelected();
+    toast(t('customerAddedMemToast', { mem: customer.membership || '' }));
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
 
 window.clearCustomer = () => {
   selectedCustomer = null;
@@ -821,26 +890,18 @@ async function submitSale() {
       if (c.imei) it.imei = c.imei;
       return it;
     }),
-    customerId: selectedCustomer ? selectedCustomer.id : undefined,
-    type: saleType,
-    customerName:
-      saleType === 'due'
-        ? $('#due-name').value.trim()
-        : saleType === 'emi'
-          ? $('#emi-name').value.trim()
-          : '',
-    customerPhone:
-      saleType === 'due'
-        ? $('#due-phone').value.trim()
-        : saleType === 'emi'
-          ? $('#emi-phone').value.trim()
-          : ''
+    type: saleType
   };
+  if (selectedCustomer) {
+    body.customerId = selectedCustomer.id;
+    body.customerName = selectedCustomer.name;
+    body.customerPhone = selectedCustomer.phone || '';
+  }
   if (saleType === 'cash' || saleType === 'emi') {
     const mEl = $('#pay-method');
     body.paymentMethod = mEl && ['bkash', 'nagad', 'bank'].includes(mEl.value) ? mEl.value : 'cash';
   }
-  if ((saleType === 'due' || saleType === 'emi') && !body.customerName) {
+  if ((saleType === 'due' || saleType === 'emi') && !body.customerId && !body.customerName) {
     return toast(t('err.NEED_DUE_CUSTOMER'), true);
   }
   if (saleType === 'emi') {
@@ -1367,6 +1428,7 @@ async function renderSellers() {
                 <div><label>${esc(t('sellerNameLabel'))} *</label><input name="name" required placeholder="${esc(t('sellerNamePh'))}" /></div>
                 <div><label>${esc(t('username'))} *</label><input name="username" required dir="ltr" autocomplete="off" /></div>
                 <div><label>${esc(t('password'))} *</label><input name="password" type="password" required minlength="4" dir="ltr" autocomplete="new-password" /></div>
+                <div id="seller-branch-wrap" class="hidden"><label>${esc(t('sellerBranchLabel'))}</label><select name="branchId" id="seller-branch"><option value="">${esc(t('branchNoneOption'))}</option></select></div>
               </div>
               <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addToStockBtn'))}</button></div>
             </form>`}
@@ -1376,7 +1438,7 @@ async function renderSellers() {
           ? '<p style="color:var(--muted)">' + esc(t('noCustomers')) + '</p>'
           : `<div class="table-wrap"><table>
               <thead><tr>
-                <th>${esc(t('thName'))}</th><th>${esc(t('sellerCodeLabel'))}</th><th>${esc(t('username'))}</th>
+                <th>${esc(t('thName'))}</th><th>${esc(t('sellerCodeLabel'))}</th><th>${esc(t('username'))}</th><th>${esc(t('thBranch'))}</th>
                 <th>${esc(t('thStatus'))}</th><th>${esc(t('thDate'))}</th><th>${esc(t('thActions'))}</th>
               </tr></thead>
               <tbody>
@@ -1385,6 +1447,7 @@ async function renderSellers() {
                     <td><strong>${esc(s.sellerName)}</strong></td>
                     <td dir="ltr"><span class="badge badge-purple">${esc(s.sellerCode)}</span></td>
                     <td dir="ltr">${esc(s.username)}</td>
+                    <td>${s.branchName ? esc(s.branchName) : '<span style="color:var(--muted)">' + esc(t('branchNoneOption')) + '</span>'}</td>
                     <td>${s.active
                       ? '<span class="badge badge-green">' + esc(t('sellerActiveBadge')) + '</span>'
                       : '<span class="badge badge-red">' + esc(t('sellerInactiveBadge')) + '</span>'}</td>
@@ -1398,6 +1461,26 @@ async function renderSellers() {
               </tbody>
             </table></div>`}
       </div>`;
+
+    try {
+      const { branches } = await api('/api/branches');
+      if (branches.length > 0) {
+        const wrap = $('#seller-branch-wrap');
+        const sel = $('#seller-branch');
+        if (wrap && sel) {
+          wrap.classList.remove('hidden');
+          for (const b of branches) {
+            if (!b.active) continue;
+            const opt = document.createElement('option');
+            opt.value = b.id;
+            opt.textContent = b.name;
+            sel.appendChild(opt);
+          }
+        }
+      }
+    } catch (e2) {
+      /* small shop: branches not available */
+    }
 
     const form = $('#seller-form');
     if (form) {
@@ -1463,6 +1546,93 @@ window.sellerDelete = async (id, name) => {
   }
 };
 
+async function renderBranches() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>\ud83c\udfea ' + esc(t('navBranches').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const [bRes, rRes] = await Promise.all([api('/api/branches'), api('/api/reports')]);
+    const branches = bRes.branches;
+    const stats = rRes.branchStats || [];
+    main.innerHTML = `
+      <div class="card">
+        <div class="section-row">
+          <h2>\ud83c\udfea ${esc(t('branchTitle'))}</h2>
+          <span class="badge badge-purple">${esc(t('branchListCount', { n: fmt(branches.length) }))}</span>
+        </div>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">${esc(t('branchAddNote'))}</p>
+        <form id="branch-form">
+          <div class="form-grid">
+            <div><label>${esc(t('branchNameLabel'))} *</label><input name="name" required placeholder="${esc(t('branchNamePh'))}" /></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('branchAddBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h3>${esc(t('branchStatsTitle'))}</h3>
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th>${esc(t('branchCol'))}</th>
+            <th class="ta-r">${esc(t('sellerTodayCol'))}</th>
+            <th class="ta-r">${esc(t('sellerMonthCol'))}</th>
+            <th class="ta-r">${esc(t('sellerDueRaised'))}</th>
+            <th class="ta-r">${esc(t('sellerDueCollected'))}</th>
+            <th>${esc(t('thActions'))}</th>
+          </tr></thead>
+          <tbody>
+            ${stats.map((b) => `
+              <tr>
+                <td><strong>${esc(b.id ? b.name : t('branchMainTag'))}</strong>${!b.active ? ` <span class="badge badge-red">${esc(t('sellerInactiveBadge'))}</span>` : ''}</td>
+                <td class="ta-r">${taka(b.todayTotal)} <small style="color:var(--muted)">(${fmt(b.todayCount)})</small></td>
+                <td class="ta-r"><strong>${taka(b.monthTotal)}</strong></td>
+                <td class="ta-r" style="color:${b.monthDue > 0 ? 'var(--red)' : 'var(--muted)'}">${taka(b.monthDue)}</td>
+                <td class="ta-r" style="color:var(--green)">${taka(b.monthCollected)}</td>
+                <td>${b.id
+                  ? `<button class="btn btn-sm ${b.active ? 'btn-danger' : 'btn-green'}" onclick="branchToggle('${b.id}')">${b.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
+                     <button class="btn btn-sm btn-danger" onclick="branchDelete('${b.id}', '${esc(b.name).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>`
+                  : ''}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </div>`;
+
+    $('#branch-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/branches', {
+          method: 'POST',
+          body: Object.fromEntries(new FormData(e.target).entries())
+        });
+        toast(t('branchAddedToast'));
+        renderBranches();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.branchToggle = async (id) => {
+  try {
+    await api('/api/branches/' + id + '/toggle', { method: 'POST' });
+    renderBranches();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.branchDelete = async (id, name) => {
+  if (!confirm(t('branchDeleteConfirm', { name }))) return;
+  try {
+    await api('/api/branches/' + id + '/delete', { method: 'POST' });
+    toast(t('branchDeletedToast'));
+    renderBranches();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
 window.emiDetails = async (id) => {
   openModal(`<h3>${esc(t('loading'))}</h3>`);
   try {
@@ -1522,6 +1692,7 @@ async function renderSales() {
                     <td class="nowrap">${dt(s.createdAt)}</td>
                     <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}
                       ${s.sellerName ? `<br /><small style="color:var(--muted)">👤 ${esc(s.sellerName)}${s.sellerCode ? ' <span dir="ltr">(' + esc(s.sellerCode) + ')</span>' : ''}</small>` : ''}
+                      ${s.branchName ? `<br /><small style="color:var(--muted)">🏪 ${esc(s.branchName)}</small>` : ''}
                       ${s.items.some((i) => i.imei || i.warrantyMonths > 0)
                         ? `<br /><small style="color:#6d28d9">🛡️ ${s.items.filter((i) => i.imei || i.warrantyMonths > 0).map((i) => esc(i.name) + (i.imei ? ' <span dir="ltr">[' + esc(i.imei) + ']</span>' : '')).join(', ')}</small>`
                         : ''}</td>

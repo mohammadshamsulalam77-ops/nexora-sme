@@ -116,6 +116,9 @@ function drawReceiptCanvas(sale, W) {
       : (typeof t === 'function' ? t('rcptCash') : 'Cash');
     addTwo(label, receiptMoney(sale.total), fBody, { bold: true });
   }
+  if (sale.customerName && sale.type === 'cash') {
+    add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 2 });
+  }
   if (sale.membership) {
     add(
       (typeof t === 'function' ? t('rcptMembership') : 'Membership') + ': ' + sale.membership,
@@ -246,7 +249,7 @@ function printReceiptBrowser(sale) {
     <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
     <div class="rc-hr"></div>
     <div class="rc-pay"><span>${esc(payLabel)}</span><span>${receiptMoney(sale.total)}</span></div>
-    ${sale.type !== 'cash' && sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
+    ${sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
     ${sale.membership ? '<div class="rc-sub" dir="ltr">' + esc(t('rcptMembership')) + ': ' + esc(sale.membership) + '</div>' : ''}
     <div class="rc-hr"></div>
     <div class="rc-center">${esc(t('rcptThanks'))}</div>

@@ -47,6 +47,7 @@ function seed() {
     payments: [],
     expenses: [],
     emis: [],
+    branches: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -67,8 +68,24 @@ function load() {
   }
   if (!db.expenses) db.expenses = [];
   if (!db.emis) db.emis = [];
+  if (!db.branches) db.branches = [];
   for (const c of db.customers) {
     if (!c.membership) c.membership = genMembership();
+  }
+  for (const s of db.shops) {
+    if (s.type !== 'small' && s.type !== 'super') s.type = 'super';
+    if (typeof s.category !== 'string') s.category = '';
+  }
+  for (const u of db.users) {
+    if (u.role === 'seller' && u.branchId) {
+      const br = db.branches.find((b) => b.id === u.branchId);
+      if (!br) {
+        u.branchId = null;
+        u.branchName = null;
+      } else {
+        u.branchName = br.name;
+      }
+    }
   }
 }
 
@@ -274,7 +291,11 @@ route('GET', '/api/me', async (req, res) => {
     shopId: user.shopId,
     sellerName: user.sellerName || null,
     sellerCode: user.sellerCode || null,
-    shop: shop ? { id: shop.id, name: shop.name, phone: shop.phone, active: shop.active } : null
+    branchId: user.branchId || null,
+    branchName: user.branchName || null,
+    shop: shop
+      ? { id: shop.id, name: shop.name, phone: shop.phone, active: shop.active, type: shop.type, category: shop.category || '' }
+      : null
   });
 });
 
@@ -300,6 +321,8 @@ route('GET', '/api/sellers', async (req, res) => {
       sellerName: u.sellerName,
       username: u.username,
       sellerCode: u.sellerCode,
+      branchId: u.branchId || null,
+      branchName: u.branchName || null,
       active: u.active,
       createdAt: u.createdAt
     }));
@@ -321,9 +344,18 @@ route('POST', '/api/sellers', async (req, res) => {
   }
   const count = db.users.filter((u) => u.role === 'seller' && u.shopId === user.shopId).length;
   if (count >= 5) return send(res, 400, { error: 'SELLER_LIMIT' });
+  let branch = null;
+  if (body.branchId) {
+    branch = db.branches.find((b) => b.id === body.branchId && b.shopId === user.shopId) || null;
+    if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  }
   const seller = makeUser(username, password, 'seller', user.shopId);
   seller.sellerName = name;
   seller.sellerCode = genSellerCode(user.shopId);
+  if (branch) {
+    seller.branchId = branch.id;
+    seller.branchName = branch.name;
+  }
   db.users.push(seller);
   persist();
   send(res, 200, {
@@ -333,6 +365,8 @@ route('POST', '/api/sellers', async (req, res) => {
       sellerName: seller.sellerName,
       username: seller.username,
       sellerCode: seller.sellerCode,
+      branchId: seller.branchId || null,
+      branchName: seller.branchName || null,
       active: seller.active,
       createdAt: seller.createdAt
     }
@@ -380,6 +414,102 @@ route('POST', '/api/sellers/:id/password', async (req, res) => {
   send(res, 200, { ok: true });
 });
 
+/* ---- শাখা ---- */
+
+function branchStatsFor(shopId, start, monthStart, activeSales, shopPayments, shopEmis) {
+  const rows = [];
+  const branches = db.branches
+    .filter((b) => b.shopId === shopId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  if (branches.length === 0) return rows;
+  const statsFor = (id, name, active) => {
+    const mySales = activeSales.filter((s) => (s.branchId || null) === id);
+    const myToday = mySales.filter((s) => s.createdAt >= start);
+    const myMonth = mySales.filter((s) => s.createdAt >= monthStart);
+    const myPayments = shopPayments.filter(
+      (p) => (p.branchId || null) === id && p.createdAt >= monthStart
+    );
+    return {
+      id,
+      name,
+      active,
+      todayTotal: Math.round(myToday.reduce((a, s) => a + s.total, 0) * 100) / 100,
+      todayCount: myToday.length,
+      monthTotal: Math.round(myMonth.reduce((a, s) => a + s.total, 0) * 100) / 100,
+      monthDue:
+        Math.round(
+          myMonth.filter((s) => s.type === 'due').reduce((a, s) => a + s.total, 0) * 100
+        ) / 100,
+      monthCollected: Math.round(myPayments.reduce((a, p) => a + p.amount, 0) * 100) / 100
+    };
+  };
+  rows.push(statsFor(null, '__main__', true));
+  for (const b of branches) rows.push(statsFor(b.id, b.name, b.active !== false));
+  return rows;
+}
+
+route('GET', '/api/branches', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const branches = db.branches
+    .filter((b) => b.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((b) => ({
+      id: b.id,
+      name: b.name,
+      active: b.active !== false,
+      sellerCount: db.users.filter((u) => u.role === 'seller' && u.branchId === b.id).length,
+      saleCount: db.sales.filter((s) => s.shopId === user.shopId && s.branchId === b.id && !s.returned).length,
+      createdAt: b.createdAt
+    }));
+  send(res, 200, { branches, isSuper: shopOf(user).type === 'super' });
+});
+
+route('POST', '/api/branches', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  if (shopOf(user).type !== 'super') return send(res, 403, { error: 'BRANCH_ONLY_SUPER' });
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_BRANCH_NAME' });
+  const branch = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    active: true,
+    createdAt: Date.now()
+  };
+  db.branches.push(branch);
+  persist();
+  send(res, 200, { ok: true, branch });
+});
+
+route('POST', '/api/branches/:id/toggle', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const branch = db.branches.find((b) => b.id === req.params.id && b.shopId === user.shopId);
+  if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  branch.active = branch.active === false;
+  persist();
+  send(res, 200, { ok: true, branch });
+});
+
+route('POST', '/api/branches/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.branches.findIndex((b) => b.id === req.params.id && b.shopId === user.shopId);
+  if (idx === -1) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  const removed = db.branches.splice(idx, 1)[0];
+  for (const u of db.users) {
+    if (u.branchId === removed.id) {
+      u.branchId = null;
+      u.branchName = null;
+    }
+  }
+  persist();
+  send(res, 200, { ok: true });
+});
+
 /* ---- ওনার: দোকান ব্যবস্থাপনা ---- */
 
 route('GET', '/api/shops', async (req, res) => {
@@ -422,11 +552,14 @@ route('POST', '/api/shops', async (req, res) => {
   if (db.users.some((u) => u.username === username)) {
     return send(res, 400, { error: 'USERNAME_TAKEN' });
   }
+  const type = body.type === 'small' ? 'small' : 'super';
   const shop = {
     id: crypto.randomUUID(),
     name,
     phone,
     address: String(body.address || '').trim(),
+    type,
+    category: String(body.category || '').trim(),
     active: true,
     createdAt: Date.now()
   };
@@ -707,6 +840,10 @@ route('POST', '/api/sales', async (req, res) => {
   const paymentMethod = ['bkash', 'nagad', 'bank'].includes(body.paymentMethod)
     ? body.paymentMethod
     : 'cash';
+  const shop = shopOf(user);
+  if (saleType === 'emi' && shop.type !== 'super') {
+    return send(res, 403, { error: 'EMI_NOT_AVAILABLE' });
+  }
   let emiDown = 0;
   let emiMonths = 0;
   if (saleType === 'emi') {
@@ -796,6 +933,8 @@ route('POST', '/api/sales', async (req, res) => {
     sellerId: user.id,
     sellerName: user.sellerName || user.username,
     sellerCode: user.sellerCode || null,
+    branchId: user.branchId || null,
+    branchName: user.branchName || null,
     createdAt: Date.now()
   };
   for (const si of saleItems) {
@@ -1300,6 +1439,8 @@ route('GET', '/api/reports', async (req, res) => {
     })
     .sort((a, b) => b.monthTotal - a.monthTotal);
 
+  const branchStats = branchStatsFor(user.shopId, start, monthStart, activeSales, shopPayments, shopEmis);
+
   send(res, 200, {
     today: sum(today),
     month: sum(month),
@@ -1321,6 +1462,7 @@ route('GET', '/api/reports', async (req, res) => {
     emiActiveCount,
     lastBackup,
     sellerStats,
+    branchStats,
     bestSellers,
     recentPayments
   });

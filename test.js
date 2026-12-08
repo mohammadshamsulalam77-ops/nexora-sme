@@ -511,6 +511,14 @@ async function run() {
     assert(r.status === 200 && r.data.sale.items[0].warrantyMonths === 12 && !r.data.sale.items[0].imei,
       'সাধারণ বিক্রিতেও ওয়ারেন্টি থাকে, IMEI ছাড়া থাকে');
 
+    // সব সেলে কাস্টমার: ক্যাশ সেলেও customerId দিলে কাস্টমার/মেম্বরশিপ যায়, বাকি বাড়ে না
+    r = await api('POST', '/api/sales', { items: [{ productId: wProdId, qty: 1 }], type: 'cash', customerId: wCust.id });
+    assert(r.status === 200 && r.data.sale.type === 'cash' && r.data.sale.customerId === wCust.id && r.data.sale.membership === wCust.membership,
+      'ক্যাশ সেলেও কাস্টমার নাম/মেম্বরশিপ সহ বিক্রি হয়');
+    r = await api('GET', '/api/customers');
+    const wAfter = r.data.customers.find((c) => c.id === wCust.id);
+    assert(wAfter && wAfter.due === 10000, 'ক্যাশ সেলে কাস্টমারের বাকি অপরিবর্তিত থাকে');
+
     token = shopToken;
 
     // CSV এক্সপোর্ট (fetch টেক্সটে BOM স্ট্রিপ হয়, তাই বাইট চেক)
@@ -543,6 +551,8 @@ async function run() {
     assert(appTxt.includes('renderSellers') && appTxt.includes('sellerStats'), 'সেলার পেজ ও রিপোর্ট কোডে আছে (app)');
     assert(appTxt.includes('custSearchLabel') && appTxt.includes('cartImei') && appTxt.includes('deviceHistoryTitle'),
       'POS কাস্টমার সার্চ ও ওয়ারেন্টি কোডে আছে (app)');
+    assert(appTxt.includes('custNewBtn') && appTxt.includes('createAndPickCustomer') && !appTxt.includes('due-name'),
+      'সব সেলে কাস্টমার সার্চ + না পেলে নতুন কাস্টমার ফর্ম কোডে আছে');
     assert(i18nTxt.includes('warrantyUntil') && i18nTxt.includes('deviceHistoryTitle'), 'ওয়ারেন্টি ভাষা কী আছে');
     const rcptW = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(rcptW.includes('rcptImei') && rcptW.includes('warrantyBadge'), 'রিসিটে IMEI/ওয়ারেন্টি কোডে আছে');
@@ -550,6 +560,82 @@ async function run() {
     assert(i18nFull.includes('navEmi') && i18nFull.includes('customerAddedMemToast'), 'কিস্তি/মেম্বারশিপ ভাষা কী আছে');
     const receiptTxt = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(receiptTxt.includes("t('rcptMembership')"), 'রিসিটে মেম্বারশিপ নং কোডে আছে');
+    assert(appTxt.includes('renderBranches') && appTxt.includes('navBranches'), 'শাখা পেজ ও নেভ কোডে আছে (app)');
+    assert(i18nFull.includes('branchStatsTitle') && i18nFull.includes('EMI_NOT_AVAILABLE') && i18nFull.includes('typeSmall'), 'দোকানের ধরন/শাখা ভাষা কী আছে');
+
+    // দোকানের ধরন (ছোট/সুপার) + শাখা
+    token = ownerToken;
+    r = await api('POST', '/api/shops', {
+      name: 'ছোট দোকান', username: 'smallshop', password: 'small123', type: 'small', category: 'catGrocery'
+    });
+    assert(r.status === 200 && r.data.shop.type === 'small' && r.data.shop.category === 'catGrocery', 'ছোট দোকান type/category সহ তৈরি হয়');
+    r = await api('POST', '/api/login', { username: 'smallshop', password: 'small123' }, false);
+    assert(r.status === 200, 'ছোট দোকান লগইন');
+    token = r.data.token;
+    const smallToken = token;
+    r = await api('GET', '/api/me');
+    assert(r.status === 200 && r.data.shop.type === 'small', '/api/me-তে দোকানের ধরন আসে');
+    r = await api('POST', '/api/products', { name: 'সাবান', buyPrice: 20, sellPrice: 30, stock: 10 });
+    assert(r.status === 200, 'ছোট দোকানে প্রোডাক্ট যোগ হয়');
+    const soapId2 = r.data.product.id;
+    r = await api('POST', '/api/sales', { items: [{ productId: soapId2, qty: 1, price: 30 }], type: 'emi', down: 10, months: 3 });
+    assert(r.status === 403 && r.data.error === 'EMI_NOT_AVAILABLE', 'ছোট দোকানে EMI সেল নিষিদ্ধ (EMI_NOT_AVAILABLE)');
+    r = await api('POST', '/api/branches', { name: 'শাখা ১' });
+    assert(r.status === 403 && r.data.error === 'BRANCH_ONLY_SUPER', 'ছোট দোকানে শাখা নিষিদ্ধ (BRANCH_ONLY_SUPER)');
+    r = await api('POST', '/api/sales', { items: [{ productId: soapId2, qty: 2, price: 30 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.branchId === null, 'ছোট দোকানে নগদ সেল স্বাভাবিক চলে');
+
+    token = ownerToken;
+    r = await api('POST', '/api/shops', {
+      name: 'সুপার শপ', username: 'supershop', password: 'super123', type: 'super', category: 'catSupermarket'
+    });
+    assert(r.status === 200 && r.data.shop.type === 'super', 'সুপার শপ তৈরি হয়');
+    r = await api('POST', '/api/login', { username: 'supershop', password: 'super123' }, false);
+    assert(r.status === 200, 'সুপার শপ লগইন');
+    token = r.data.token;
+    const superToken = token;
+    r = await api('POST', '/api/products', { name: 'তেল', buyPrice: 100, sellPrice: 130, stock: 50 });
+    assert(r.status === 200, 'সুপার শপে প্রোডাক্ট যোগ হয়');
+    const oilId = r.data.product.id;
+    r = await api('POST', '/api/branches', { name: 'মিরপুর শাখা' });
+    assert(r.status === 200 && r.data.branch.name === 'মিরপুর শাখা', 'সুপার শপে শাখা ১ তৈরি হয়');
+    const branch1 = r.data.branch.id;
+    r = await api('POST', '/api/branches', { name: 'উত্তরা শাখা' });
+    assert(r.status === 200, 'সুপার শপে শাখা ২ তৈরি হয়');
+    const branch2 = r.data.branch.id;
+    r = await api('GET', '/api/branches');
+    assert(r.status === 200 && r.data.branches.length === 2, 'শাখা তালিকায় ২টি শাখা');
+    r = await api('POST', '/api/sellers', { name: 'শাখা সেলার', username: 'branchseller', password: 'sell123', branchId: branch1 });
+    assert(r.status === 200 && r.data.seller.branchId === branch1 && r.data.seller.branchName === 'মিরপুর শাখা', 'সেলার শাখা সহ তৈরি হয়');
+    r = await api('POST', '/api/login', { username: 'branchseller', password: 'sell123' }, false);
+    assert(r.status === 200, 'শাখা সেলার লগইন');
+    token = r.data.token;
+    r = await api('GET', '/api/me');
+    assert(r.status === 200 && r.data.branchId === branch1 && r.data.branchName === 'মিরপুর শাখা', 'সেলারের /api/me-তে শাখা আসে');
+    r = await api('POST', '/api/sales', { items: [{ productId: oilId, qty: 3, price: 130 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.branchId === branch1 && r.data.sale.branchName === 'মিরপুর শাখা', 'শাখা সেলারের সেলে শাখা জমা হয়');
+    r = await api('POST', '/api/sales', { items: [{ productId: oilId, qty: 1, price: 130 }], type: 'emi', down: 30, months: 2, customerName: 'শাখা কাস্টমার', customerPhone: '01700000099' });
+    assert(r.status === 200 && r.data.sale.type === 'emi' && r.data.sale.branchId === branch1, 'সুপার শপে EMI সেল চলে ও শাখা সহ জমা হয়');
+
+    token = superToken;
+    r = await api('POST', '/api/sales', { items: [{ productId: oilId, qty: 1, price: 130 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.branchId === null, 'মূল দোকানের সেলে শাখা থাকে না');
+    r = await api('GET', '/api/reports');
+    const bStats = r.data.branchStats || [];
+    assert(bStats.length === 3, 'রিপোর্টে শাখা অনুযায়ী বিক্রি আসে (মূল + ২ শাখা)');
+    const b1 = bStats.find((b) => b.id === branch1);
+    assert(b1 && b1.todayTotal === 520 && b1.todayCount === 2, 'মিরপুর শাখার আজকের বিক্রি সঠিক');
+    const mainStats = bStats.find((b) => b.id === null);
+    assert(mainStats && mainStats.todayTotal === 130 && mainStats.todayCount === 1, 'মূল দোকানের হিসাব আলাদা আসে');
+    r = await api('POST', '/api/branches/' + branch1 + '/toggle');
+    assert(r.status === 200 && r.data.branch.active === false, 'শাখা বন্ধ করা যায়');
+    r = await api('POST', '/api/branches/' + branch2 + '/delete');
+    assert(r.status === 200, 'শাখা মুছে ফেলা যায়');
+    r = await api('GET', '/api/branches');
+    assert(r.data.branches.length === 1 && !r.data.branches.some((b) => b.id === branch2), 'মুছে ফেলা শাখা তালিকায় নেই');
+    token = smallToken;
+    r = await api('GET', '/api/branches');
+    assert(r.status === 200 && r.data.branches.length === 0, 'ছোট দোকানে শাখা তালিকা ফাঁকা');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {
