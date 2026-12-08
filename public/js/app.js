@@ -96,7 +96,10 @@ window.shareShop = async (name, username, password) => {
     <p style="margin-top:10px;color:var(--muted);font-size:13px">${esc(t('shareDoneHint'))}</p>
   `);
   $('#share-copy-btn').addEventListener('click', async () => {
-    if (await copyText(message)) toast(t('copiedToast'));
+    if (await copyText(message)) {
+      toast(t('copiedToast'));
+      closeModal();
+    }
   });
 };
 
@@ -1995,11 +1998,20 @@ function openModal(html) {
   const wrap = document.createElement('div');
   wrap.className = 'modal';
   wrap.id = 'dynamic-modal';
-  wrap.innerHTML = `<div class="modal-card">${html}</div>`;
+  const m3 = html.match(/^\s*<h3>[\s\S]*?<\/h3>/);
+  let head;
+  if (m3) {
+    head = `<div class="modal-head">${m3[0]}<button class="modal-close" id="dyn-close">✕</button></div>`;
+    html = html.slice(m3[0].length);
+  } else {
+    head = `<div class="modal-head"><span></span><button class="modal-close" id="dyn-close">✕</button></div>`;
+  }
+  wrap.innerHTML = `<div class="modal-card">${head}${html}</div>`;
   wrap.addEventListener('click', (e) => {
     if (e.target === wrap) closeModal();
   });
   document.body.appendChild(wrap);
+  $('#dyn-close').addEventListener('click', closeModal);
 }
 
 function closeModal() {
