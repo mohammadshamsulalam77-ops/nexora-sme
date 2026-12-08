@@ -918,8 +918,10 @@ route('POST', '/api/sales', async (req, res) => {
   if (saleType === 'emi' && emiDown > total) {
     return send(res, 400, { error: 'BAD_DOWN' });
   }
+  shop.receiptSeq = (shop.receiptSeq || 0) + 1;
   const sale = {
     id: crypto.randomUUID(),
+    receiptNo: 'INV-' + String(shop.receiptSeq).padStart(6, '0'),
     shopId: user.shopId,
     items: saleItems,
     total,
@@ -1030,6 +1032,16 @@ route('GET', '/api/sales', async (req, res) => {
     .filter((s) => s.shopId === user.shopId && s.createdAt >= start)
     .sort((a, b) => b.createdAt - a.createdAt);
   send(res, 200, { sales });
+});
+
+route('GET', '/api/sales/:id', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const sale = db.sales.find(
+    (s) => s.id === req.params.id && s.shopId === user.shopId
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { sale });
 });
 
 /* ---- খরচ ---- */

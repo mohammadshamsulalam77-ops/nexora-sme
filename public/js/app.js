@@ -148,6 +148,11 @@ function enterApp() {
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   buildNav();
   navigate(me.role === 'owner' ? 'shops' : 'dashboard');
+  const rcptId = new URLSearchParams(window.location.search).get('rcpt');
+  if (rcptId) {
+    history.replaceState(null, '', window.location.pathname);
+    showSaleRecord(rcptId);
+  }
 }
 
 function buildNav() {
@@ -458,6 +463,7 @@ async function renderDashboard() {
         <button class="qa-tile qa-c-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
         <button class="qa-tile qa-c-blue" onclick="navigate('customers')"><span class="qa-icon">👤</span>${esc(t('qaNewCustomer'))}</button>
         <button class="qa-tile qa-c-purple" onclick="navigate('sales')"><span class="qa-icon">📊</span>${esc(t('qaReports'))}</button>
+        <button class="qa-tile qa-c-blue" onclick="scanReceiptQr()"><span class="qa-icon">📷</span>${esc(t('qaScanReceipt'))}</button>
       </div>
 
       <div class="card">
@@ -1689,11 +1695,12 @@ async function renderSales() {
         ${sales.length === 0
           ? '<p style="color:var(--muted)">' + esc(t('noSalesRange')) + '</p>'
           : `<div class="table-wrap"><table>
-              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
+              <thead><tr><th>${esc(t('thTime'))}</th><th>${esc(t('thReceiptNo'))}</th><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thProfit'))}</th><th>${esc(t('thActions'))}</th></tr></thead>
               <tbody>
                 ${sales.map((s) => `
                   <tr>
                     <td class="nowrap">${dt(s.createdAt)}</td>
+                    <td class="nowrap"><span dir="ltr" style="color:var(--blue-700)">${esc(s.receiptNo || '#' + String(s.id).slice(0, 6).toUpperCase())}</span></td>
                     <td>${s.items.map((i) => esc(i.name) + ' ×' + fmt(i.qty)).join(', ')}
                       ${s.sellerName ? `<br /><small style="color:var(--muted)">👤 ${esc(s.sellerName)}${s.sellerCode ? ' <span dir="ltr">(' + esc(s.sellerCode) + ')</span>' : ''}</small>` : ''}
                       ${s.branchName ? `<br /><small style="color:var(--muted)">🏪 ${esc(s.branchName)}</small>` : ''}
@@ -1912,6 +1919,69 @@ function stopMobileScan() {
     scanCallback = null;
   }
 }
+
+function parseReceiptCode(code) {
+  const s = String(code || '').trim();
+  const m = s.match(/[?&]rcpt=([0-9a-fA-F-]{8,})/);
+  if (m) return m[1];
+  if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s)) return s;
+  return null;
+}
+
+window.scanReceiptQr = () => {
+  const handle = async (code) => {
+    const id = parseReceiptCode(code);
+    if (!id) {
+      toast(t('scanNotReceipt'), true);
+      return;
+    }
+    closeScanner();
+    showSaleRecord(id);
+  };
+  if (mobileScan) {
+    scanCallback = handle;
+    toast(t('mobileConnectedToast'));
+    return;
+  }
+  openScanner(handle);
+  const title = t('scanReceiptTitle');
+  $('#scan-title').textContent = title;
+  const camTitle = $('#cam-title');
+  if (camTitle) camTitle.textContent = title;
+};
+
+window.showSaleRecord = async (id) => {
+  try {
+    const { sale } = await api('/api/sales/' + id);
+    const pm = sale.paymentMethod && sale.paymentMethod !== 'cash' ? sale.paymentMethod : null;
+    const typeLabel = sale.returned
+      ? t('returnedBadge')
+      : sale.type === 'due'
+        ? t('rcptDue')
+        : sale.type === 'emi'
+          ? t('navEmi')
+          : (pm ? t('method' + pm.charAt(0).toUpperCase() + pm.slice(1)) : t('rcptCash'));
+    openModal(`
+      <h3>${esc(t('saleRecordTitle'))}</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>${esc(t('thProducts'))}</th><th class="ta-r">${esc(t('thTotal'))}</th></tr></thead>
+        <tbody>
+          ${(sale.items || []).map((it) => `<tr><td>${esc(it.name)}<br /><small style="color:var(--muted)">${fmt(it.qty)} × ${taka(it.price)}</small></td><td class="ta-r"><strong>${taka(it.qty * it.price)}</strong></td></tr>`).join('')}
+        </tbody>
+      </table></div>
+      <p style="margin:10px 0 0"><strong dir="ltr" style="color:var(--blue-700)">${esc(sale.receiptNo || String(sale.id || '').slice(0, 8).toUpperCase())}</strong></p>
+      <p style="margin:4px 0 0;color:var(--muted)">${esc(dfull(sale.createdAt))} ${esc(dt(sale.createdAt))}</p>
+      <p style="margin:6px 0 0">${esc(t('thType'))}: <strong>${esc(typeLabel)}</strong> · ${esc(t('rcptTotal'))}: <strong>${taka(sale.total)}</strong></p>
+      ${sale.customerName ? `<p style="margin:4px 0 0">${esc(t('rcptCustomer'))}: ${esc(sale.customerName)}</p>` : ''}
+      ${sale.sellerName ? `<p style="margin:4px 0 0">${esc(t('rcptSeller'))}: ${esc(sale.sellerName)}</p>` : ''}
+      <div class="form-actions">
+        <button class="btn btn-blue" id="sr-print-btn">${esc(t('receiptTitle'))}</button>
+      </div>`);
+    $('#sr-print-btn').addEventListener('click', () => window.printReceipt(sale));
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
 
 $('#scan-close').addEventListener('click', closeScanner);
 $('#scan-modal').addEventListener('click', (e) => {
