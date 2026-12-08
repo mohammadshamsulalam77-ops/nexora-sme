@@ -1760,6 +1760,7 @@ let scanTimer = null;
 let scanLoopRunning = false;
 let scanZxing = null;
 let scanZxingControls = null;
+let scanHeld = '';
 let mobileScan = null;
 
 function isMobileDevice() {
@@ -1945,7 +1946,12 @@ async function startScanner() {
         try {
           const codes = await detector.detect(video);
           if (codes.length > 0) {
-            await handleCode(codes[0].rawValue);
+            if (codes[0].rawValue !== scanHeld) {
+              scanHeld = codes[0].rawValue;
+              await handleCode(scanHeld);
+            }
+          } else {
+            scanHeld = '';
           }
         } catch (err) { /* ignore frame errors */ }
         scanTimer = setTimeout(tick, 350);
@@ -1955,7 +1961,10 @@ async function startScanner() {
       status.textContent = t('scanStarting');
       scanZxing = new window.ZXing.BrowserMultiFormatReader();
       scanZxingControls = await scanZxing.decodeFromVideoDevice(null, video, (result) => {
-        if (result && scanLoopRunning) handleCode(result.getText());
+        if (!scanLoopRunning) return;
+        const code = result ? result.getText() : '';
+        if (!code) scanHeld = '';
+        else if (code !== scanHeld) { scanHeld = code; handleCode(code); }
       });
       scanLoopRunning = true;
       status.textContent = t('scanAim');
@@ -1969,6 +1978,7 @@ async function startScanner() {
 
 function stopScanner() {
   scanLoopRunning = false;
+  scanHeld = '';
   if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
   if (scanZxing) {
     try { if (scanZxingControls) scanZxingControls.stop(); } catch (err) { /* ignore */ }

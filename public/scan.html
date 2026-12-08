@@ -126,8 +126,7 @@
     let stream = null;
     let detectorTimer = null;
     let zxingControls = null;
-    let lastCode = '';
-    let lastAt = 0;
+    let heldCode = '';
 
     function setStatus(msg) { $('#p-status').textContent = msg; }
 
@@ -153,9 +152,6 @@
     }
 
     async function pushCode(code) {
-      const now = Date.now();
-      if (code === lastCode && now - lastAt < 1500) return;
-      lastCode = code; lastAt = now;
       beep();
       if (navigator.vibrate) navigator.vibrate(80);
       try {
@@ -176,7 +172,14 @@
       if (!loop) return;
       try {
         const codes = await detector.detect(video);
-        if (codes.length > 0) await pushCode(codes[0].rawValue);
+        if (codes.length > 0) {
+          if (codes[0].rawValue !== heldCode) {
+            heldCode = codes[0].rawValue;
+            await pushCode(heldCode);
+          }
+        } else {
+          heldCode = '';
+        }
       } catch (err) {}
       detectorTimer = setTimeout(() => tick(video, detector), 300);
     }
@@ -195,7 +198,10 @@
         } else if (window.ZXing) {
           const reader = new window.ZXing.BrowserMultiFormatReader();
           zxingControls = await reader.decodeFromVideoDevice(null, video, (result) => {
-            if (result && loop) pushCode(result.getText());
+            if (!loop) return;
+            const code = result ? result.getText() : '';
+            if (!code) heldCode = '';
+            else if (code !== heldCode) { heldCode = code; pushCode(code); }
           });
           loop = true;
           setStatus(t('pAim'));

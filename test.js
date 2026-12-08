@@ -586,6 +586,10 @@ async function run() {
     assert(appTxt.includes("click', () => openScanner())"), 'POS স্ক্যান বাটনে ক্লিক-ইভেন্ট কলব্যাক হিসেবে যায় না');
     assert(html.includes('data-i18n="logoutBtn"') && i18nFull.includes('logoutBtn'), 'লগআউট বাটন ভাষা-টগলে বদলায়');
 
+    assert(scanHtml.includes('heldCode') && !scanHtml.includes('lastAt'),
+      'ফোন স্ক্যানারে ধরে রাখলে একবারই স্ক্যান হয় (হোল্ড-গার্ড)');
+    assert(appTxt.includes('scanHeld'), 'সরাসরি ক্যামেরা মোডেও হোল্ড-গার্ড আছে');
+
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
     r = await api('POST', '/api/shops', {
