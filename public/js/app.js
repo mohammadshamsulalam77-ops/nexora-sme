@@ -163,6 +163,7 @@ function buildNav() {
     : me.role === 'seller'
       ? [
           ['dashboard', 'navDashboard'],
+          ['search', 'navSearch'],
           ['pos', 'navPos'],
           ['products', 'navProducts'],
           ['customers', 'navCustomers'],
@@ -172,6 +173,7 @@ function buildNav() {
         ]
       : [
           ['dashboard', 'navDashboard'],
+          ['search', 'navSearch'],
           ['pos', 'navPos'],
           ['products', 'navProducts'],
           ['customers', 'navCustomers'],
@@ -210,6 +212,7 @@ function renderCurrent(keepCart = false) {
   if (currentTab === 'shops') renderShops();
   else if (currentTab === 'newshop') renderNewShop();
   else if (currentTab === 'dashboard') renderDashboard();
+  else if (currentTab === 'search') renderGlobalSearch();
   else if (currentTab === 'pos') renderPOS(keepCart);
   else if (currentTab === 'products') renderProducts();
   else if (currentTab === 'customers') renderCustomers();
@@ -390,6 +393,116 @@ async function renderNewShop() {
 
 /* ---------------- দোকান: ড্যাশবোর্ড ---------------- */
 
+let searchCache = null;
+
+async function renderGlobalSearch() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>🔍 ' + esc(t('navSearch').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  const grab = async (path, key) => {
+    try {
+      const r = await api(path);
+      return r[key] || [];
+    } catch (e) {
+      return [];
+    }
+  };
+  const [products, customers, employees, vendors, sales] = await Promise.all([
+    grab('/api/products', 'products'),
+    grab('/api/customers', 'customers'),
+    grab('/api/employees', 'employees'),
+    grab('/api/vendors', 'vendors'),
+    grab('/api/sales', 'sales')
+  ]);
+  searchCache = { products, customers, employees, vendors, sales };
+  main.innerHTML = `
+    <div class="card">
+      <h2>🔍 ${esc(t('searchTitle'))}</h2>
+      <input id="global-search" type="text" autocomplete="off" placeholder="${esc(t('searchPh'))}" />
+      <p style="margin:8px 0 0;color:var(--muted);font-size:13.5px">${esc(t('searchHint'))}</p>
+    </div>
+    <div id="search-results"></div>`;
+  const inp = $('#global-search');
+  inp.focus();
+  inp.addEventListener('input', () => runGlobalSearch(inp.value));
+}
+
+function searchGroup(title, rowsHtml, more) {
+  if (!rowsHtml) return '';
+  return `
+    <div class="card">
+      <h3>${title} <span class="badge badge-purple">${rowsHtml.length}</span></h3>
+      ${rowsHtml.join('')}
+      ${more > 0 ? '<p style="margin:8px 0 0;color:var(--muted);font-size:13px">+' + esc(t('searchMore', { n: fmt(more) })) + '</p>' : ''}
+    </div>`;
+}
+
+function runGlobalSearch(q) {
+  const box = $('#search-results');
+  if (!box || !searchCache) return;
+  const query = String(q || '').trim().toLowerCase();
+  if (!query) {
+    box.innerHTML = '';
+    return;
+  }
+  const hit = (v) => String(v || '').toLowerCase().includes(query);
+  const MAX = 12;
+
+  const pAll = searchCache.products.filter((p) => hit(p.name) || hit(p.barcode));
+  const pH = pAll.slice(0, MAX).map((p) => `
+    <div class="att-row">
+      <span><strong>${esc(p.name)}</strong>${p.barcode ? ' <small dir="ltr" style="color:var(--muted)">' + esc(p.barcode) + '</small>' : ''}<br />
+        <small style="color:var(--muted)">${esc(t('searchStock'))}: ${fmt(p.stock || 0)} ${esc(p.unit || '')} · ${esc(t('thSellPrice'))}: ${taka(p.sellPrice)}</small></span>
+      <span><button class="btn btn-sm btn-green" onclick="globalSearchAdd('${p.id}')">${esc(t('searchAddCart'))}</button></span>
+    </div>`);
+
+  const cAll = searchCache.customers.filter((c) => hit(c.name) || hit(c.phone) || hit(c.membership));
+  const cH = cAll.slice(0, MAX).map((c) => `
+    <div class="att-row">
+      <span><strong>${esc(c.name)}</strong> <small dir="ltr" style="color:var(--muted)">${esc(c.phone || '')}</small><br />
+        <small style="color:var(--muted)">${esc(t('rcptMembership'))}: ${esc(c.membership || '')} · ${esc(t('totalDue'))}: ${taka(c.due || 0)}</small></span>
+      <span><button class="btn btn-sm btn-ghost" onclick="customerLedger('${c.id}', '${esc(c.name).replace(/'/g, "\\'")}')">${esc(t('searchLedger'))}</button></span>
+    </div>`);
+
+  const eAll = searchCache.employees.filter((e) => hit(e.name) || hit(e.phone) || hit(e.designation));
+  const eH = eAll.slice(0, MAX).map((e) => `
+    <div class="att-row">
+      <span><strong>${esc(e.name)}</strong> <small style="color:var(--muted)">${esc(e.designation || '')}</small>${e.hasLogin ? ' <span class="badge badge-purple">🔑 ' + esc(e.username) + '</span>' : ''}<br />
+        <small style="color:var(--muted)">${esc(t('employeeMonthSalaryLabel'))}: ${taka(e.monthlySalary)} · ${esc(t('thTotalPaid'))}: ${taka(e.totalPaid || 0)}</small></span>
+      <span><button class="btn btn-sm btn-ghost" onclick="navigate('employees')">${esc(t('searchOpen'))}</button></span>
+    </div>`);
+
+  const vAll = searchCache.vendors.filter((v) => hit(v.name) || hit(v.phone));
+  const vH = vAll.slice(0, MAX).map((v) => `
+    <div class="att-row">
+      <span><strong>${esc(v.name)}</strong> <small dir="ltr" style="color:var(--muted)">${esc(v.phone || '')}</small><br />
+        <small style="color:var(--muted)">${esc(t('vendorDueLabel'))}: ${taka(v.due || 0)}</small></span>
+      <span><button class="btn btn-sm btn-ghost" onclick="navigate('vendors')">${esc(t('searchOpen'))}</button></span>
+    </div>`);
+
+  const sAll = searchCache.sales.filter((x) => hit(x.receiptNo));
+  const sH = sAll.slice(0, MAX).map((x) => `
+    <div class="att-row">
+      <span><strong dir="ltr">${esc(x.receiptNo || '')}</strong><br />
+        <small style="color:var(--muted)">${esc(dfull(x.createdAt))} · ${esc(t('thTotal'))}: ${taka(x.total || 0)}</small></span>
+      <span><button class="btn btn-sm btn-ghost" onclick="showSaleRecord('${x.id}')">${esc(t('searchView'))}</button></span>
+    </div>`);
+
+  let html = '';
+  html += searchGroup('📦 ' + esc(t('searchProducts')), pH, pAll.length - Math.min(pAll.length, MAX));
+  html += searchGroup('👤 ' + esc(t('searchCustomers')), cH, cAll.length - Math.min(cAll.length, MAX));
+  html += searchGroup('🧑‍💼 ' + esc(t('searchEmployees')), eH, eAll.length - Math.min(eAll.length, MAX));
+  html += searchGroup('🚚 ' + esc(t('searchVendors')), vH, vAll.length - Math.min(vAll.length, MAX));
+  html += searchGroup('🧾 ' + esc(t('searchSales')), sH, sAll.length - Math.min(sAll.length, MAX));
+  if (!html) html = '<div class="card"><p style="color:var(--muted)">' + esc(t('searchNoResults')) + '</p></div>';
+  box.innerHTML = html;
+}
+
+window.globalSearchAdd = (productId) => {
+  products = searchCache.products;
+  window.addToCart(productId);
+  navigate('pos');
+};
+
 async function renderDashboard() {
   const main = $('#main');
   main.innerHTML = '<div class="card"><h2>📊 ' + esc(t('navDashboard').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
@@ -464,6 +577,7 @@ async function renderDashboard() {
 
       <div class="quick-actions">
         <button class="qa-tile qa-c-orange" onclick="navigate('pos')"><span class="qa-icon">🧾</span>${esc(t('qaNewSale'))}</button>
+        <button class="qa-tile qa-c-purple" onclick="navigate('search')"><span class="qa-icon">🔍</span>${esc(t('searchTitle'))}</button>
         <button class="qa-tile qa-c-green" onclick="navigate('products')"><span class="qa-icon">📦</span>${esc(t('qaNewStock'))}</button>
         <button class="qa-tile qa-c-blue" onclick="navigate('customers')"><span class="qa-icon">👤</span>${esc(t('qaNewCustomer'))}</button>
         <button class="qa-tile qa-c-purple" onclick="navigate('sales')"><span class="qa-icon">📊</span>${esc(t('qaReports'))}</button>
@@ -1566,6 +1680,8 @@ async function renderSellers() {
                 <div><label>${esc(t('sellerNameLabel'))} *</label><input name="name" required placeholder="${esc(t('sellerNamePh'))}" /></div>
                 <div><label>${esc(t('username'))} *</label><input name="username" required dir="ltr" autocomplete="off" /></div>
                 <div><label>${esc(t('password'))} *</label><input name="password" type="password" required minlength="4" dir="ltr" autocomplete="new-password" /></div>
+                <div><label>${esc(t('sellerPostLabel'))}</label><input name="designation" placeholder="${esc(t('employeePostPh'))}" /></div>
+                <div><label>${esc(t('sellerSalaryLabel'))}</label><input name="monthlySalary" type="number" min="0" step="0.01" dir="ltr" placeholder="0" /></div>
                 <div id="seller-branch-wrap" class="hidden"><label>${esc(t('sellerBranchLabel'))}</label><select name="branchId" id="seller-branch"><option value="">${esc(t('branchNoneOption'))}</option></select></div>
               </div>
               <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addToStockBtn'))}</button></div>
@@ -1751,7 +1867,7 @@ async function renderEmployees() {
               <tbody>
                 ${employees.map((e) => `
                   <tr>
-                    <td><strong>${esc(e.name)}</strong>${e.active ? '' : ' <span class="badge badge-red">' + esc(t('thStatus')) + ': ✕</span>'}</td>
+                    <td><strong>${esc(e.name)}</strong>${e.active ? '' : ' <span class="badge badge-red">' + esc(t('thStatus')) + ': ✕</span>'}${e.hasLogin ? ' <span class="badge badge-purple">🔑 ' + esc(e.username) + '</span>' : ''}</td>
                     <td>${e.designation ? esc(e.designation) : '<span style="color:var(--muted)">—</span>'}</td>
                     <td dir="ltr">${e.phone ? esc(e.phone) : '<span style="color:var(--muted)">—</span>'}</td>
                     <td class="ta-r">${taka(e.monthlySalary)}</td>
