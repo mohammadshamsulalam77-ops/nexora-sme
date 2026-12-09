@@ -900,3 +900,26 @@ html.light .sidebar button.active {
   scrollbar-width: none;
 }
 .topnav::-webkit-scrollbar { display: none; }
+
+/* ---------------- হেডার দুই পার্ট: উপরে ব্র্যান্ড+কন্ট্রোল, নিচে মেনু ---------------- */
+.topbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.topnav { flex: 1 1 100%; }
+
+@media (max-width: 640px) {
+  .topbar-controls { gap: 8px; }
+  .topbar-controls .topbar-user { margin-left: 0; }
+}
