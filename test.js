@@ -647,6 +647,12 @@ async function run() {
     assert(appTxt.includes('askPassword') && appTxt.includes('renderActivity') && appTxt.includes('navActivity'), 'পাসওয়ার্ড-মোডাল ও অ্যাক্টিভিটি পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navActivity') && i18nFull.includes('WRONG_PASSWORD') && i18nFull.includes('deletePasswordHint'), 'পাসওয়ার্ড/অ্যাক্টিভিটি ভাষা কী আছে (i18n)');
 
+    // সাইডবার + বারকোড প্রিন্ট (স্ট্যাটিক)
+    assert(appTxt.includes('renderSidebar') && appTxt.includes('sbNewPurchase') && appTxt.includes('openBarcodePick'), 'সাইডবার ও বারকোড-পিক কোডে আছে (app)');
+    assert(i18nFull.includes('sbNewSale') && i18nFull.includes('sidebarTitle') && i18nFull.includes('barcodePrintTitle'), 'সাইডবার/বারকোড ভাষা কী আছে (i18n)');
+    const idxSrc = await (await fetch(BASE + '/')).text();
+    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=28'), 'index-এ সাইডবার লেআাউট ও নতুন বাস্ট আছে');
+
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
     r = await api('POST', '/api/shops', {

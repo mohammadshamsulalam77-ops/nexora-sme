@@ -147,6 +147,7 @@ function enterApp() {
       : me.username;
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   buildNav();
+  renderSidebar();
   navigate(me.role === 'owner' ? 'shops' : 'dashboard');
   const rcptId = new URLSearchParams(window.location.search).get('rcpt');
   if (rcptId) {
@@ -200,10 +201,65 @@ function buildNav() {
   }
 }
 
+/* ---------------- সাইডবার: দ্রুত এন্ট্রি ---------------- */
+
+function renderSidebar() {
+  const sb = $('#sidebar');
+  if (!sb) return;
+  if (!me) {
+    sb.innerHTML = '';
+    return;
+  }
+  let items;
+  if (me.role === 'owner') {
+    items = [['shops', 'sbShops'], ['newshop', 'sbNewShop']];
+  } else if (me.role === 'seller') {
+    items = [['pos', 'sbNewSale'], ['customers', 'sbNewCustomer']];
+  } else {
+    items = [
+      ['pos', 'sbNewSale'],
+      ['purchase', 'sbNewPurchase'],
+      ['products', 'sbNewProduct'],
+      ['customers', 'sbNewCustomer'],
+      ['expenses', 'sbNewExpense'],
+      ['employees', 'sbNewEmployee'],
+      ['sellers', 'sbNewSeller']
+    ];
+    if (me.shop && me.shop.type === 'super') items.push(['branches', 'sbNewBranch']);
+  }
+  sb.innerHTML =
+    '<div class="sb-title">' + esc(t('sidebarTitle')) + '</div>' +
+    items.map((it) =>
+      '<button type="button" data-sb="' + it[0] + '" onclick="sbGo(\'' + it[0] + '\')">' + esc(t(it[1])) + '</button>'
+    ).join('');
+  highlightSidebar();
+}
+
+function highlightSidebar() {
+  document.querySelectorAll('#sidebar button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.sb === currentTab);
+  });
+}
+
+window.sbGo = async (tab) => {
+  if (tab === 'purchase') {
+    navigate('vendors');
+    for (let i = 0; i < 20 && !vendorCache.length; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (vendorCache.length) openPurchase(vendorCache[0].id);
+    return;
+  }
+  navigate(tab);
+};
+
 function navigate(tab) {
   currentTab = tab;
   document.querySelectorAll('.topnav button').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  document.querySelectorAll('#sidebar button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.sb === tab);
   });
   renderCurrent();
 }
@@ -233,6 +289,7 @@ window.onLangChange = () => {
     return;
   }
   buildNav();
+  renderSidebar();
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   renderCurrent(currentTab === 'pos');
 };
@@ -1140,7 +1197,10 @@ async function renderProducts() {
       <div class="card">
         <div class="section-row">
           <h2>${esc(t('productListCount', { n: fmt(list.length) }))}</h2>
-          <input id="product-filter" placeholder="${esc(t('searchSmall'))}" style="max-width:220px" />
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-primary" onclick="openBarcodePick()">🏷️ ${esc(t('barcodePrintTitle'))}</button>
+            <input id="product-filter" placeholder="${esc(t('searchSmall'))}" style="max-width:220px" />
+          </div>
         </div>
         <div id="product-table"></div>
       </div>`;
@@ -2537,6 +2597,24 @@ async function renderActivity() {
     main.innerHTML = '<div class="card"><p>' + esc(terr(err)) + '</p></div>';
   }
 }
+
+/* ---------------- বারকোড প্রিন্ট: পণ্য বাছাই ---------------- */
+
+window.openBarcodePick = () => {
+  const rows = products
+    .map((p) =>
+      '<button type="button" class="btn btn-sm btn-ghost" style="text-align:start;width:100%" onclick="closeModal();printBarcode(\'' + p.id + '\')">' +
+      esc(p.name) + (p.size ? ' — ' + esc(p.size) : '') + '</button>'
+    )
+    .join('');
+  openModal(
+    '<h3>🏷️ ' + esc(t('barcodePrintTitle')) + '</h3>' +
+    '<p style="color:var(--muted);margin:4px 0 10px">' + esc(t('barcodePickHint')) + '</p>' +
+    '<div style="max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:6px">' +
+    (rows || '<p style="color:var(--muted)">' + esc(t('noProducts')) + '</p>') +
+    '</div>'
+  );
+};
 
 window.downloadCsv = async (kind) => {
   try {
