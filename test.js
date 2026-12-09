@@ -615,6 +615,15 @@ async function run() {
       '\u0989\u0987\u09a8\u09cd\u09a1\u09cb\u099c \u09a1\u09c7\u09b8\u09cd\u0995\u099f\u09aa \u0985\u09cd\u09af\u09be\u09aa\u09c7\u09b0 \u09ac\u09bf\u09b2\u09cd\u09a1 \u09ab\u09be\u0987\u09b2 \u0986\u099b\u09c7');
     assert(fs.existsSync('.github/workflows/build-windows.yml') && fs.existsSync('.github/workflows/build-apk.yml'),
       'EXE \u0993 APK \u09ac\u09bf\u09b2\u09cd\u09a1 \u0993\u09df\u09be\u09b0\u09cd\u0995\u09ab\u09cd\u09b2\u09cb \u0986\u099b\u09c7');
+    const barSrc = await (await fetch(BASE + '/js/barcode.js')).text();
+    assert(barSrc.includes('nexoraCode128Svg') && barSrc.includes('211214') && barSrc.includes('2331112'),
+      'CODE-128 \u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u099c\u09c7\u09a8\u09be\u09b0\u09c7\u099f\u09b0 \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7 (barcode.js)');
+    assert(appTxt.includes('printBarcode') && appTxt.includes('nexoraCode128Svg') && appTxt.includes('barcode-copies'),
+      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09aa\u09cd\u09b0\u09bf\u09a8\u09cd\u099f \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7 (app)');
+    assert(appTxt.includes("t('barcodePrintBtn')") && appTxt.includes('setTimeout(closeScanner, 450)'),
+      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09ac\u09be\u099f\u09a8 \u0993 \u09ae\u09cb\u09ac\u09be\u0987\u09b2 \u09b8\u09cd\u0995\u09cd\u09af\u09be\u09a8 \u0985\u09cd\u09af\u09be\u099f\u09cb-\u0995\u09cd\u09b2\u09cb\u099c \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7');
+    assert(i18nFull.includes('barcodePrintBtn') && i18nFull.includes('barcodeAutoSavedToast'),
+      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09aa\u09cd\u09b0\u09bf\u09a8\u09cd\u099f\u09c7\u09b0 \u09ad\u09be\u09b7\u09be \u0995\u09c0 \u0986\u099b\u09c7');
     assert(appTxt.includes('renderVendors') && appTxt.includes('openPurchase') && appTxt.includes('navVendors'), 'ভেন্ডর পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navVendors') && i18nFull.includes('purchaseDoneToast') && i18nFull.includes('VENDOR_IN_USE'), 'ভেন্ডর ভাষা কী আছে');
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
