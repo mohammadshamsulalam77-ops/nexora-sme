@@ -180,6 +180,7 @@ function buildNav() {
           ['emi', 'navEmi'],
           ...(me.shop && me.shop.type === 'super' ? [['branches', 'navBranches']] : []),
           ['sellers', 'navSellers'],
+          ['employees', 'navEmployees'],
           ['sales', 'navSales']
         ];
   for (const [id, key] of tabs) {
@@ -216,6 +217,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'vendors') renderVendors();
   else if (currentTab === 'emi') renderEmi();
   else if (currentTab === 'sellers') renderSellers();
+  else if (currentTab === 'employees') renderEmployees();
   else if (currentTab === 'branches') renderBranches();
   else if (currentTab === 'sales') renderSales();
 }
@@ -1677,6 +1679,224 @@ window.sellerDelete = async (id, name) => {
     await api('/api/sellers/' + id + '/delete', { method: 'POST' });
     toast(t('sellerDeletedToast'));
     renderSellers();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+async function renderEmployees() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>🧑‍💼 ' + esc(t('navEmployees').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const [{ employees }, attRes] = await Promise.all([
+      api('/api/employees'),
+      api('/api/attendance')
+    ]);
+    const now = new Date();
+    const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    const attBy = {};
+    for (const a of attRes.records || []) {
+      if (a.date === todayStr) attBy[a.employeeId] = a.status;
+    }
+    const monthSalary = employees.reduce((a, e) => a + (e.totalSalaryPaid || 0), 0);
+    const monthBonus = employees.reduce((a, e) => a + (e.totalBonus || 0), 0);
+    const monthAdvance = employees.reduce((a, e) => a + (e.totalAdvance || 0), 0);
+    main.innerHTML = `
+      <div class="card">
+        <div class="section-row">
+          <h2>🧑‍💼 ${esc(t('employeeTitle'))}</h2>
+          <span class="badge badge-purple">${esc(t('employeeListCount', { n: fmt(employees.length) }))}</span>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-card sc-blue"><div class="stat-label">${esc(t('employeeCountLabel'))}</div><div class="stat-value">${fmt(employees.length)}</div></div>
+          <div class="stat-card sc-orange"><div class="stat-label">${esc(t('employeeMonthSalaryLabel'))}</div><div class="stat-value">${taka(monthSalary)}</div></div>
+          <div class="stat-card sc-green"><div class="stat-label">${esc(t('employeeMonthBonusLabel'))}</div><div class="stat-value">${taka(monthBonus)}</div></div>
+          <div class="stat-card sc-red"><div class="stat-label">${esc(t('employeeMonthAdvanceLabel'))}</div><div class="stat-value">${taka(monthAdvance)}</div></div>
+        </div>
+        <form id="employee-form">
+          <div class="form-grid">
+            <div><label>${esc(t('employeeNameLabel'))} *</label><input name="name" required placeholder="${esc(t('employeeNamePh'))}" /></div>
+            <div><label>${esc(t('employeePostLabel'))}</label><input name="designation" placeholder="${esc(t('employeePostPh'))}" /></div>
+            <div><label>${esc(t('employeePhoneLabel'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
+            <div><label>${esc(t('employeeSalaryLabel'))}</label><input name="monthlySalary" type="number" min="0" step="0.01" dir="ltr" placeholder="0" /></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('employeeAddBtn'))}</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>📅 ${esc(t('attTodayTitle'))}</h2>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">${esc(t('attTodayDate', { date: dfull(now.getTime()) }))}</p>
+        ${employees.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noEmployees')) + '</p>'
+          : employees.map((e) => `
+            <div class="att-row">
+              <strong>${esc(e.name)}</strong>
+              <span>
+                <button class="btn btn-sm ${attBy[e.id] === 'present' ? 'btn-green' : 'btn-ghost'}" onclick="markAttendance('${e.id}', 'present')">${esc(t('attPresent'))}</button>
+                <button class="btn btn-sm ${attBy[e.id] === 'leave' ? 'btn-primary' : 'btn-ghost'}" onclick="markAttendance('${e.id}', 'leave')">${esc(t('attLeave'))}</button>
+                <button class="btn btn-sm ${attBy[e.id] === 'absent' ? 'btn-danger' : 'btn-ghost'}" onclick="markAttendance('${e.id}', 'absent')">${esc(t('attAbsent'))}</button>
+              </span>
+            </div>`).join('')}
+      </div>
+      <div class="card">
+        <h2>📋 ${esc(t('employeeListTitle'))}</h2>
+        ${employees.length === 0
+          ? '<p style="color:var(--muted)">' + esc(t('noEmployees')) + '</p>'
+          : `<div class="table-wrap"><table>
+              <thead><tr>
+                <th>${esc(t('thName'))}</th><th>${esc(t('thPost'))}</th><th>${esc(t('thPhone'))}</th>
+                <th class="ta-r">${esc(t('thMonthlySalary'))}</th><th class="ta-r">${esc(t('thAttendance'))}</th>
+                <th class="ta-r">${esc(t('thTotalPaid'))}</th><th>${esc(t('thActions'))}</th>
+              </tr></thead>
+              <tbody>
+                ${employees.map((e) => `
+                  <tr>
+                    <td><strong>${esc(e.name)}</strong>${e.active ? '' : ' <span class="badge badge-red">' + esc(t('thStatus')) + ': ✕</span>'}</td>
+                    <td>${e.designation ? esc(e.designation) : '<span style="color:var(--muted)">—</span>'}</td>
+                    <td dir="ltr">${e.phone ? esc(e.phone) : '<span style="color:var(--muted)">—</span>'}</td>
+                    <td class="ta-r">${taka(e.monthlySalary)}</td>
+                    <td class="ta-r">✅ ${fmt(e.thisMonthPresent || 0)} / ❌ ${fmt(e.thisMonthAbsent || 0)}</td>
+                    <td class="ta-r">${taka(e.totalPaid || 0)}</td>
+                    <td>
+                      <button class="btn btn-sm btn-green" onclick="payEmployee('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}')">${esc(t('payEmployeeBtn'))}</button>
+                      <button class="btn btn-sm btn-ghost" onclick="employeeLedger('${e.id}')">${esc(t('employeeLedgerBtn'))}</button>
+                      <button class="btn btn-sm btn-ghost" onclick="editEmployee('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}')">${esc(t('employeeEditBtn'))}</button>
+                      <button class="btn btn-sm btn-danger" onclick="deleteEmployee('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+      </div>`;
+
+    const form = $('#employee-form');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const body = Object.fromEntries(new FormData(e.target).entries());
+        await api('/api/employees', { method: 'POST', body });
+        toast(t('employeeSavedToast'));
+        renderEmployees();
+      } catch (err) {
+        toast(terr(err), true);
+      }
+    });
+  } catch (err) {
+    toast(terr(err), true);
+  }
+}
+
+window.markAttendance = async (id, status) => {
+  try {
+    const now = new Date();
+    const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    await api('/api/attendance', { method: 'POST', body: { employeeId: id, date, status } });
+    toast(t('attSaved'));
+    renderEmployees();
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.payEmployee = (id, name) => {
+  openModal(`
+    <h3>💵 ${esc(t('payEmployeeTitle', { name }))}</h3>
+    <form id="pay-emp-form">
+      <label>${esc(t('payKindLabel'))}</label>
+      <select name="kind">
+        <option value="salary">${esc(t('kindSalary'))}</option>
+        <option value="bonus">${esc(t('kindBonus'))}</option>
+        <option value="advance">${esc(t('kindAdvance'))}</option>
+      </select>
+      <label>${esc(t('payAmountLabel'))} *</label>
+      <input name="amount" type="number" min="1" step="0.01" required dir="ltr" placeholder="0" />
+      <label>${esc(t('payNoteLabel'))}</label>
+      <input name="note" placeholder="${esc(t('payNotePh'))}" />
+      <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button></div>
+    </form>`);
+  $('#pay-emp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/employees/' + id + '/pay', {
+        method: 'POST',
+        body: Object.fromEntries(new FormData(e.target).entries())
+      });
+      closeModal();
+      toast(t('employeePaidToast'));
+      renderEmployees();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.employeeLedger = async (id) => {
+  try {
+    const { employee, payments } = await api('/api/employees/' + id + '/ledger');
+    openModal(`
+      <h3>📒 ${esc(t('employeeLedgerTitle', { name: employee.name }))}</h3>
+      ${payments.length === 0
+        ? '<p style="color:var(--muted)">' + esc(t('noPayments')) + '</p>'
+        : `<div class="table-wrap"><table>
+            <thead><tr><th>${esc(t('thDate'))}</th><th>${esc(t('thType'))}</th><th class="ta-r">${esc(t('thAmount'))}</th><th>${esc(t('payNoteLabel'))}</th></tr></thead>
+            <tbody>
+              ${payments.map((p) => `
+                <tr>
+                  <td class="nowrap">${dfull(p.createdAt)}</td>
+                  <td>${esc(t('kind' + p.kind.charAt(0).toUpperCase() + p.kind.slice(1)))}</td>
+                  <td class="ta-r">${taka(p.amount)}</td>
+                  <td>${p.note ? esc(p.note) : '<span style="color:var(--muted)">—</span>'}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table></div>`}`);
+  } catch (err) {
+    toast(terr(err), true);
+  }
+};
+
+window.editEmployee = async (id, name) => {
+  let emp = { name, phone: '', designation: '', monthlySalary: 0 };
+  try {
+    const { employees } = await api('/api/employees');
+    const found = employees.find((e) => e.id === id);
+    if (found) emp = found;
+  } catch (e2) {
+    /* keep defaults */
+  }
+  openModal(`
+    <h3>✏️ ${esc(t('employeeEditTitle', { name }))}</h3>
+    <form id="edit-emp-form">
+      <label>${esc(t('employeeNameLabel'))}</label>
+      <input name="name" required value="${esc(emp.name)}" />
+      <label>${esc(t('employeePostLabel'))}</label>
+      <input name="designation" value="${esc(emp.designation || '')}" />
+      <label>${esc(t('employeePhoneLabel'))}</label>
+      <input name="phone" dir="ltr" value="${esc(emp.phone || '')}" />
+      <label>${esc(t('employeeSalaryLabel'))}</label>
+      <input name="monthlySalary" type="number" min="0" step="0.01" dir="ltr" value="${emp.monthlySalary || 0}" />
+      <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button></div>
+    </form>`);
+  $('#edit-emp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/employees/' + id, {
+        method: 'POST',
+        body: Object.fromEntries(new FormData(e.target).entries())
+      });
+      closeModal();
+      toast(t('employeeSavedToast'));
+      renderEmployees();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
+
+window.deleteEmployee = async (id, name) => {
+  if (!confirm(t('employeeDeleteConfirm', { name }))) return;
+  try {
+    await api('/api/employees/' + id + '/delete', { method: 'POST' });
+    toast(t('deletedToast'));
+    renderEmployees();
   } catch (err) {
     toast(terr(err), true);
   }
