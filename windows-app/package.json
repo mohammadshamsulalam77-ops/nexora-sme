@@ -1,0 +1,45 @@
+{
+  "name": "nexora-sme-desktop",
+  "version": "1.0.0",
+  "description": "নেক্সোরা এসএমই — উইন্ডোজ ডেস্কটপ অ্যাপ (লোকাল সার্ভারসহ, ইন্টারনেট ছাড়াই চলে)",
+  "main": "main.js",
+  "author": "Nexora Technologies",
+  "email": "mailtonexoratechnologies@gmail.com",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^31.3.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.nexoratechnologies.nexorasme",
+    "productName": "Nexora SME",
+    "copyright": "Nexora Technologies · 01711458289",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js"
+    ],
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "server"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

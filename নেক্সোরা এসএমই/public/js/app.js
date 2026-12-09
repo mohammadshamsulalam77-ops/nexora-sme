@@ -946,6 +946,35 @@ async function submitSale() {
 
 /* ---------------- দোকান: প্রোডাক্ট/স্টক ---------------- */
 
+/* কমন পণ্যের ড্রপডাউন (দোকানের ধরন অনুযায়ী) — সাজেশন + ফ্রি টাইপিং */
+let catSel = 'general';
+
+function catalogItemsFor(cat) {
+  const c = window.NEXORA_CATALOG || {};
+  return c[cat] || c.general || [];
+}
+
+function catalogCatOptions() {
+  return ['general', 'tea', 'grocery', 'mobile', 'cloth']
+    .map((k) => `<option value="${k}"${k === catSel ? ' selected' : ''}>${esc(t('cat' + k[0].toUpperCase() + k.slice(1)))}</option>`)
+    .join('');
+}
+
+function fillCatalogDatalist() {
+  let dl = document.getElementById('product-catalog');
+  if (!dl) {
+    dl = document.createElement('datalist');
+    dl.id = 'product-catalog';
+    document.body.appendChild(dl);
+  }
+  dl.innerHTML = catalogItemsFor(catSel).map((n) => `<option value="${esc(n)}"></option>`).join('');
+}
+
+window.updateCatalogDatalist = (val) => {
+  catSel = val || 'general';
+  fillCatalogDatalist();
+};
+
 async function renderProducts() {
   const main = $('#main');
   main.innerHTML = '<div class="card"><h2>📦 ' + esc(t('navProducts').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
@@ -964,7 +993,8 @@ async function renderProducts() {
         <h2>${esc(t('addProductTitle'))}</h2>
         <form id="product-form">
           <div class="form-grid">
-            <div><label>${esc(t('productName'))} *</label><input name="name" required placeholder="${esc(t('productNamePh'))}" /></div>
+            <div><label>${esc(t('productName'))} *</label><input name="name" required list="product-catalog" placeholder="${esc(t('productNamePh'))}" /></div>
+            <div><label>${esc(t('catLabel'))}</label><select id="product-catalog-cat" onchange="updateCatalogDatalist(this.value)">${catalogCatOptions()}</select></div>
             <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end;">
               <div><label>${esc(t('barcodeLabel'))}</label><input name="barcode" id="new-barcode" dir="ltr" autocomplete="off" /></div>
               <button type="button" class="btn btn-blue btn-sm" id="scan-new-btn" style="height:42px">${esc(t('scanBtnSmall'))}</button>
@@ -989,6 +1019,7 @@ async function renderProducts() {
         <div id="product-table"></div>
       </div>`;
 
+    fillCatalogDatalist();
     const updateUnitLabels = () => {
       const unit = ($('#new-unit').value || '').trim() || t('unitBase');
       const ps = Number($('#new-packsize').value) || 1;
@@ -1936,6 +1967,7 @@ window.openPurchase = async (vendorId) => {
     <button type="button" class="btn btn-sm btn-blue" id="pur-add">＋ ${esc(t('purchaseAddItem'))}</button>
     <p style="margin:10px 0 0;text-align:end"><strong>${esc(t('purchaseTotalLabel'))}:</strong> <span id="pur-total">${taka(0)}</span></p>
     <div class="form-actions"><button class="btn btn-primary" id="pur-save">${esc(t('purchaseSaveBtn'))}</button></div>`);
+  fillCatalogDatalist();
   const rowsEl = $('#pur-rows');
   const rows = () => Array.from(rowsEl.querySelectorAll('.pur-row'));
   const updateTotal = () => {
@@ -1952,7 +1984,7 @@ window.openPurchase = async (vendorId) => {
     div.innerHTML = `
       <div class="pur-prod-cell">
         <select class="pur-prod"><option value="">${esc(t('purchaseProductLabel'))}</option><option value="__new__">${esc(t('purchaseNewProduct'))}</option>${opts}</select>
-        <input class="pur-name" placeholder="${esc(t('purchaseNewNameLabel'))}" style="display:none" />
+        <input class="pur-name" list="product-catalog" placeholder="${esc(t('purchaseNewNameLabel'))}" style="display:none" />
         <input class="pur-sell" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('purchaseSellPriceLabel'))}" style="display:none" />
       </div>
       <input class="pur-qty" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('purchaseQtyLabel'))}" />
