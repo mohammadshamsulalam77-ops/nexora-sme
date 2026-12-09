@@ -38,21 +38,25 @@
   <!-- মূল অ্যাপ -->
   <div id="app-view" class="hidden">
     <header class="topbar">
-      <div class="topbar-brand">
-        <img src="/img/logo.jpg" alt="লোগো" class="topbar-logo" />
-        <div>
-          <div class="topbar-title"><span data-i18n="brandNexora"></span> <span class="orange" data-i18n="brandSME"></span></div>
-          <div class="topbar-shop" id="topbar-shop"></div>
+      <div class="topbar-top">
+        <div class="topbar-brand">
+          <img src="/img/logo.jpg" alt="লোগো" class="topbar-logo" />
+          <div>
+            <div class="topbar-title"><span data-i18n="brandNexora"></span> <span class="orange" data-i18n="brandSME"></span></div>
+            <div class="topbar-shop" id="topbar-shop"></div>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button id="topbar-barcode" class="btn btn-sm btn-primary hidden" onclick="openBarcodePick()"></button>
+          <button type="button" class="theme-btn" id="theme-toggle" onclick="toggleTheme()">☀️</button>
+          <div class="lang-toggle on-dark" id="lang-top"></div>
+          <div class="topbar-user">
+            <span id="topbar-username"></span>
+            <button id="logout-btn" class="btn btn-ghost btn-sm" data-i18n="logoutBtn"></button>
+          </div>
         </div>
       </div>
       <nav class="topnav" id="main-nav"></nav>
-      <button id="topbar-barcode" class="btn btn-sm btn-primary hidden" onclick="openBarcodePick()"></button>
-      <button type="button" class="theme-btn" id="theme-toggle" onclick="toggleTheme()">☀️</button>
-      <div class="lang-toggle on-dark" id="lang-top"></div>
-      <div class="topbar-user">
-        <span id="topbar-username"></span>
-        <button id="logout-btn" class="btn btn-ghost btn-sm" data-i18n="logoutBtn"></button>
-      </div>
     </header>
 
     <div class="content-row">
