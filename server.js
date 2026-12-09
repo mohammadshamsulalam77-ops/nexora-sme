@@ -87,6 +87,7 @@ function load() {
   for (const s of db.shops) {
     if (s.type !== 'small' && s.type !== 'super') s.type = 'super';
     if (typeof s.category !== 'string') s.category = '';
+    if (!s.membershipStart) s.membershipStart = s.createdAt || Date.now();
   }
   for (const u of db.users) {
     if (u.role === 'seller' && u.branchId) {
@@ -606,6 +607,7 @@ route('POST', '/api/shops', async (req, res) => {
     address: String(body.address || '').trim(),
     type,
     category: String(body.category || '').trim(),
+    membershipStart: Date.now(),
     active: true,
     createdAt: Date.now()
   };
@@ -717,6 +719,8 @@ route('POST', '/api/products', async (req, res) => {
     stock,
     unit,
     packSize,
+    category: String(body.category || '').trim(),
+    size: String(body.size || '').trim(),
     lowStock,
     warrantyMonths,
     vendorId: vendor ? vendor.id : null,
@@ -747,6 +751,8 @@ route('POST', '/api/products/:id', async (req, res) => {
     if (ps < 1) ps = 1;
     product.packSize = ps;
   }
+  if (body.category !== undefined) product.category = String(body.category).trim();
+  if (body.size !== undefined) product.size = String(body.size).trim();
   if (body.lowStock !== undefined) {
     product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   }
@@ -1414,6 +1420,9 @@ route('POST', '/api/employees', async (req, res) => {
     phone: String(body.phone || '').trim(),
     designation: String(body.designation || '').trim(),
     monthlySalary: Math.max(0, Number(body.monthlySalary) || 0),
+    joinDate: /^\d{4}-\d{2}-\d{2}$/.test(String(body.joinDate || ''))
+      ? String(body.joinDate)
+      : new Date().toLocaleDateString('en-CA'),
     active: body.active !== false,
     createdAt: Date.now()
   };
@@ -1441,6 +1450,9 @@ route('POST', '/api/employees/:id', async (req, res) => {
   if (body.monthlySalary !== undefined)
     employee.monthlySalary = Math.max(0, Number(body.monthlySalary) || 0);
   if (body.active !== undefined) employee.active = body.active !== false;
+  if (body.joinDate !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(body.joinDate || ''))) {
+    employee.joinDate = String(body.joinDate);
+  }
   persist();
   send(res, 200, { ok: true, employee });
 });
