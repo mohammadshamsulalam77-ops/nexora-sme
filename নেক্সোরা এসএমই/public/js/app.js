@@ -112,10 +112,19 @@ let cart = [];
 let saleType = 'cash';
 let selectedCustomer = null;
 let currentTab = 'shops';
+let dashTimer = null;
+
+function stopDashTimer() {
+  if (dashTimer) {
+    clearInterval(dashTimer);
+    dashTimer = null;
+  }
+}
 
 /* ---------------- লগইন / লগআউট ---------------- */
 
 function logout() {
+  stopDashTimer();
   api('/api/logout', { method: 'POST' }).catch(() => {});
   localStorage.removeItem('nexora_token');
   me = null;
@@ -145,7 +154,7 @@ function enterApp() {
     me.role === 'seller' && me.sellerName
       ? me.sellerName + (me.sellerCode ? ' · ' + me.sellerCode : '') + (me.branchName ? ' · ' + me.branchName : '')
       : me.username;
-  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
+  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.role === 'branch' && me.branchName ? me.branchName : (me.shop ? me.shop.name : ''));
   const tb = $('#topbar-barcode');
   if (tb) {
     if (me.role === 'owner') tb.classList.add('hidden');
@@ -169,8 +178,22 @@ function buildNav() {
   nav.innerHTML = '';
   const tabs = me.role === 'owner'
     ? [['shops', 'navShops'], ['newshop', 'navNewShop'], ['activity', 'navActivity']]
-    : me.role === 'seller'
+    : me.role === 'branch'
       ? [
+          ['dashboard', 'navDashboard'],
+          ['search', 'navSearch'],
+          ['pos', 'navPos'],
+          ['products', 'navProducts'],
+          ['customers', 'navCustomers'],
+          ['expenses', 'navExpenses'],
+          ['emi', 'navEmi'],
+          ['employees', 'navEmployees'],
+          ['sellers', 'navSellers'],
+          ['sales', 'navSales'],
+          ['activity', 'navActivity']
+        ]
+    : me.role === 'seller'
+     ? [
           ['dashboard', 'navDashboard'],
           ['search', 'navSearch'],
           ['pos', 'navPos'],
@@ -223,6 +246,15 @@ function renderSidebar() {
     items = [['shops', 'sbShops'], ['newshop', 'sbNewShop']];
   } else if (me.role === 'seller') {
     items = [['pos', 'sbNewSale'], ['customers', 'sbNewCustomer']];
+  } else if (me.role === 'branch') {
+    items = [
+      ['pos', 'sbNewSale'],
+      ['products', 'sbNewProduct'],
+      ['customers', 'sbNewCustomer'],
+      ['expenses', 'sbNewExpense'],
+      ['employees', 'sbNewEmployee'],
+      ['sellers', 'sbNewSeller']
+    ];
   } else {
     items = [
       ['pos', 'sbNewSale'],
@@ -263,6 +295,12 @@ window.sbGo = async (tab) => {
 
 function navigate(tab) {
   currentTab = tab;
+  stopDashTimer();
+  if (me && (me.role === 'shop' || me.role === 'branch') && tab === 'dashboard') {
+    dashTimer = setInterval(() => {
+      if (currentTab === 'dashboard') renderDashboard();
+    }, 15000);
+  }
   document.querySelectorAll('.topnav button').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
@@ -303,7 +341,7 @@ window.onLangChange = () => {
     if (me.role === 'owner') tb.classList.add('hidden');
     else tb.textContent = t('barcodePrintBtn');
   }
-  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
+  $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.role === 'branch' && me.branchName ? me.branchName : (me.shop ? me.shop.name : ''));
   renderCurrent(currentTab === 'pos');
 };
 
@@ -582,7 +620,7 @@ async function renderDashboard() {
   try {
     const r = await api('/api/reports');
     main.innerHTML = `
-      <div class="dash-date">📅 <span>${esc(t('todayLabel'))}:</span> <strong>${esc(dfull())}</strong></div>
+      <div class="dash-date">📅 <span>${esc(t('todayLabel'))}:</span> <strong>${esc(dfull())}</strong>${(me.role === 'shop' || me.role === 'branch') ? `<span class="badge badge-green" style="margin-left:10px">${esc(t('liveBadge'))}</span>` : ''}</div>
       <div class="stats-grid">
         <div class="stat-card sc-orange">
           <div class="stat-icon">🛒</div>
@@ -2135,6 +2173,9 @@ async function renderBranches() {
   try {
     const [bRes, rRes] = await Promise.all([api('/api/branches'), api('/api/reports')]);
     const branches = bRes.branches;
+    branchCredCache = {};
+    for (const b of branches) branchCredCache[b.id] = b;
+    const credMap = branchCredCache;
     const stats = rRes.branchStats || [];
     main.innerHTML = `
       <div class="card">
@@ -2143,9 +2184,12 @@ async function renderBranches() {
           <span class="badge badge-purple">${esc(t('branchListCount', { n: fmt(branches.length) }))}</span>
         </div>
         <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">${esc(t('branchAddNote'))}</p>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:13px">${esc(t('branchFormHint'))}</p>
         <form id="branch-form">
           <div class="form-grid">
             <div><label>${esc(t('branchNameLabel'))} *</label><input name="name" required placeholder="${esc(t('branchNamePh'))}" /></div>
+            <div><label>${esc(t('branchCredsBtn'))} — ${esc(t('username'))}</label><input name="username" autocomplete="off" placeholder="${esc(t('branchUserPh'))}" /></div>
+            <div><label>${esc(t('password'))}</label><input name="password" type="password" minlength="4" autocomplete="new-password" placeholder="${esc(t('branchPassPh'))}" /></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('branchAddBtn'))}</button></div>
         </form>
@@ -2164,13 +2208,14 @@ async function renderBranches() {
           <tbody>
             ${stats.map((b) => `
               <tr>
-                <td><strong>${esc(b.id ? b.name : t('branchMainTag'))}</strong>${!b.active ? ` <span class="badge badge-red">${esc(t('sellerInactiveBadge'))}</span>` : ''}</td>
+                <td><strong>${esc(b.id ? b.name : t('branchMainTag'))}</strong>${!b.active ? ` <span class="badge badge-red">${esc(t('sellerInactiveBadge'))}</span>` : ''}${b.id && credMap[b.id] ? `<br /><small dir="ltr" style="color:var(--muted)">\uD83D\uDD11 ${esc(credMap[b.id].username || '')}</small>` : ''}</td>
                 <td class="ta-r">${taka(b.todayTotal)} <small style="color:var(--muted)">(${fmt(b.todayCount)})</small></td>
                 <td class="ta-r"><strong>${taka(b.monthTotal)}</strong></td>
                 <td class="ta-r" style="color:${b.monthDue > 0 ? 'var(--red)' : 'var(--muted)'}">${taka(b.monthDue)}</td>
                 <td class="ta-r" style="color:var(--green)">${taka(b.monthCollected)}</td>
                 <td>${b.id
-                  ? `<button class="btn btn-sm ${b.active ? 'btn-danger' : 'btn-green'}" onclick="branchToggle('${b.id}')">${b.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
+                  ? `<button class="btn btn-sm btn-blue" onclick="branchCreds('${b.id}')">\uD83D\uDD11 ${esc(t('branchCredsBtn'))}</button>
+                     <button class="btn btn-sm ${b.active ? 'btn-danger' : 'btn-green'}" onclick="branchToggle('${b.id}')">${b.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
                      <button class="btn btn-sm btn-danger" onclick="branchDelete('${b.id}', '${esc(b.name).replace(/'/g, "\\'")}')">${esc(t('btnDelete'))}</button>`
                   : ''}</td>
               </tr>`).join('')}
@@ -2195,6 +2240,37 @@ async function renderBranches() {
     toast(terr(err), true);
   }
 }
+
+let branchCredCache = {};
+
+window.branchCreds = (id) => {
+  const b = branchCredCache[id];
+  if (!b) return;
+  openModal(`
+    <h3>\uD83D\uDD11 ${esc(t('branchCredsTitle', { name: b.name }))}</h3>
+    <p style="margin:4px 0 12px;color:var(--muted);font-size:13px">${esc(t('branchCredsHint'))}</p>
+    <form id="branch-creds-form">
+      <label>${esc(t('username'))}</label>
+      <input id="branch-creds-user" dir="ltr" autocomplete="off" value="${esc(b.username || '')}" required />
+      <label>${esc(t('password'))}</label>
+      <input id="branch-creds-pass" type="password" minlength="4" autocomplete="new-password" required />
+      <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button></div>
+    </form>`);
+  $('#branch-creds-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/branches/' + id + '/credentials', {
+        method: 'POST',
+        body: { username: $('#branch-creds-user').value.trim(), password: $('#branch-creds-pass').value }
+      });
+      toast(t('branchCredsToast'));
+      closeModal();
+      renderBranches();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
+};
 
 window.branchToggle = async (id) => {
   try {

@@ -221,6 +221,10 @@ function checkShopActive(user, res) {
   return true;
 }
 
+function isBranchUser(user) {
+  return !!user && user.role === 'branch' && !!user.branchId;
+}
+
 function todayStart() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
@@ -302,9 +306,15 @@ route('POST', '/api/login', async (req, res) => {
   if (!user.active) {
     return send(res, 403, { error: 'ACCOUNT_DISABLED' });
   }
-  if (user.role === 'shop' || user.role === 'seller') {
+  if (user.role === 'shop' || user.role === 'seller' || user.role === 'branch') {
     const shop = shopOf(user);
     if (!shop || !shop.active) {
+      return send(res, 403, { error: 'SHOP_INACTIVE' });
+    }
+  }
+  if (user.role === 'branch' && user.branchId) {
+    const br = db.branches.find((b) => b.id === user.branchId);
+    if (!br || br.active === false) {
       return send(res, 403, { error: 'SHOP_INACTIVE' });
     }
   }
@@ -331,7 +341,11 @@ route('GET', '/api/activity', async (req, res) => {
   if (!user) return;
   let logs = user.role === 'owner'
     ? db.activityLog.slice()
-    : db.activityLog.filter((l) => l.shopId === user.shopId);
+    : db.activityLog.filter(
+        (l) =>
+          l.shopId === user.shopId &&
+          (user.role === 'branch' ? l.userId === user.id : true)
+      );
   logs.sort((a, b) => b.createdAt - a.createdAt);
   if (user.role === 'owner') {
     for (const l of logs) {
@@ -372,10 +386,15 @@ function genSellerCode(shopId) {
 }
 
 route('GET', '/api/sellers', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const sellers = db.users
-    .filter((u) => u.role === 'seller' && u.shopId === user.shopId)
+    .filter(
+      (u) =>
+        u.role === 'seller' &&
+        u.shopId === user.shopId &&
+        (isBranchUser(user) ? u.branchId === user.branchId : true)
+    )
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((u) => {
       const emp = db.employees.find((e) => e.userId === u.id);
@@ -397,7 +416,7 @@ route('GET', '/api/sellers', async (req, res) => {
 });
 
 route('POST', '/api/sellers', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const body = await readBody(req);
   const name = String(body.name || '').trim();
@@ -412,7 +431,9 @@ route('POST', '/api/sellers', async (req, res) => {
   const count = db.users.filter((u) => u.role === 'seller' && u.shopId === user.shopId).length;
   if (count >= 5) return send(res, 400, { error: 'SELLER_LIMIT' });
   let branch = null;
-  if (body.branchId) {
+  if (isBranchUser(user)) {
+    branch = db.branches.find((b) => b.id === user.branchId) || null;
+  } else if (body.branchId) {
     branch = db.branches.find((b) => b.id === body.branchId && b.shopId === user.shopId) || null;
     if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
   }
@@ -549,20 +570,24 @@ function branchStatsFor(shopId, start, monthStart, activeSales, shopPayments, sh
 }
 
 route('GET', '/api/branches', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const branches = db.branches
-    .filter((b) => b.shopId === user.shopId)
+    .filter((b) => b.shopId === user.shopId && (isBranchUser(user) ? b.id === user.branchId : true))
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((b) => ({
-      id: b.id,
-      name: b.name,
-      active: b.active !== false,
-      sellerCount: db.users.filter((u) => u.role === 'seller' && u.branchId === b.id).length,
-      saleCount: db.sales.filter((s) => s.shopId === user.shopId && s.branchId === b.id && !s.returned).length,
-      createdAt: b.createdAt
-    }));
-  send(res, 200, { branches, isSuper: shopOf(user).type === 'super' });
+    .map((b) => {
+      const bu = db.users.find((u) => u.role === 'branch' && u.branchId === b.id);
+      return {
+        id: b.id,
+        name: b.name,
+        active: b.active !== false,
+        username: bu ? bu.username : null,
+        sellerCount: db.users.filter((u) => u.role === 'seller' && u.branchId === b.id).length,
+        saleCount: db.sales.filter((s) => s.shopId === user.shopId && s.branchId === b.id && !s.returned).length,
+        createdAt: b.createdAt
+      };
+    });
+  send(res, 200, { branches, isSuper: !isBranchUser(user) && shopOf(user).type === 'super' });
 });
 
 route('POST', '/api/branches', async (req, res) => {
@@ -572,6 +597,12 @@ route('POST', '/api/branches', async (req, res) => {
   const body = await readBody(req);
   const name = String(body.name || '').trim();
   if (!name) return send(res, 400, { error: 'NEED_BRANCH_NAME' });
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (username && password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  if (username && db.users.some((u) => u.username === username)) {
+    return send(res, 400, { error: 'USERNAME_TAKEN' });
+  }
   const branch = {
     id: crypto.randomUUID(),
     shopId: user.shopId,
@@ -580,8 +611,47 @@ route('POST', '/api/branches', async (req, res) => {
     createdAt: Date.now()
   };
   db.branches.push(branch);
+  if (username) {
+    const bu = makeUser(username, password, 'branch', user.shopId);
+    bu.branchId = branch.id;
+    bu.branchName = branch.name;
+    db.users.push(bu);
+  }
+  logActivity(user, 'BRANCH_ADD', name);
   persist();
   send(res, 200, { ok: true, branch });
+});
+
+route('POST', '/api/branches/:id/credentials', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const branch = db.branches.find((b) => b.id === req.params.id && b.shopId === user.shopId);
+  if (!branch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  const body = await readBody(req);
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!username) return send(res, 400, { error: 'NEED_USERNAME' });
+  if (password.length < 4) return send(res, 400, { error: 'SHORT_PASSWORD' });
+  const existing = db.users.find((u) => u.username === username);
+  if (existing && !(existing.role === 'branch' && existing.branchId === branch.id)) {
+    return send(res, 400, { error: 'USERNAME_TAKEN' });
+  }
+  let bu = existing || db.users.find((u) => u.role === 'branch' && u.branchId === branch.id) || null;
+  if (!bu) {
+    bu = makeUser(username, password, 'branch', user.shopId);
+    bu.branchId = branch.id;
+    bu.branchName = branch.name;
+    db.users.push(bu);
+  } else {
+    bu.username = username;
+  }
+  const salt = crypto.randomBytes(8).toString('hex');
+  bu.salt = salt;
+  bu.passwordHash = hashPassword(password, salt);
+  bu.active = true;
+  logActivity(user, 'BRANCH_LOGIN_SET', branch.name + ' — ' + username);
+  persist();
+  send(res, 200, { ok: true, username: bu.username });
 });
 
 route('POST', '/api/branches/:id/toggle', async (req, res) => {
@@ -606,6 +676,18 @@ route('POST', '/api/branches/:id/delete', async (req, res) => {
       u.branchName = null;
     }
   }
+  const removedLoginIds = [];
+  db.users = db.users.filter((u) => {
+    if (u.role === 'branch' && u.branchId === removed.id) {
+      removedLoginIds.push(u.id);
+      return false;
+    }
+    return true;
+  });
+  if (removedLoginIds.length) {
+    db.sessions = db.sessions.filter((s) => !removedLoginIds.includes(s.userId));
+  }
+  logActivity(user, 'BRANCH_DELETE', removed.name);
   persist();
   send(res, 200, { ok: true });
 });
@@ -1162,7 +1244,12 @@ route('GET', '/api/sales', async (req, res) => {
     start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   }
   const sales = db.sales
-    .filter((s) => s.shopId === user.shopId && s.createdAt >= start)
+    .filter(
+      (s) =>
+        s.shopId === user.shopId &&
+        s.createdAt >= start &&
+        (isBranchUser(user) ? s.branchId === user.branchId : true)
+    )
     .sort((a, b) => b.createdAt - a.createdAt);
   send(res, 200, { sales });
 });
@@ -1171,7 +1258,10 @@ route('GET', '/api/sales/:id', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user || !checkShopActive(user, res)) return;
   const sale = db.sales.find(
-    (s) => s.id === req.params.id && s.shopId === user.shopId
+    (s) =>
+      s.id === req.params.id &&
+      s.shopId === user.shopId &&
+      (isBranchUser(user) ? s.branchId === user.branchId : true)
   );
   if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
   send(res, 200, { sale });
@@ -1192,7 +1282,12 @@ route('GET', '/api/expenses', async (req, res) => {
     start = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
   }
   const expenses = db.expenses
-    .filter((e) => e.shopId === user.shopId && e.createdAt >= start)
+    .filter(
+      (e) =>
+        e.shopId === user.shopId &&
+        e.createdAt >= start &&
+        (isBranchUser(user) ? e.branchId === user.branchId : true)
+    )
     .sort((a, b) => b.createdAt - a.createdAt);
   const total = Math.round(expenses.reduce((a, e) => a + e.amount, 0) * 100) / 100;
   send(res, 200, { expenses, total });
@@ -1208,6 +1303,8 @@ route('POST', '/api/expenses', async (req, res) => {
   const expense = {
     id: crypto.randomUUID(),
     shopId: user.shopId,
+    branchId: isBranchUser(user) ? user.branchId : null,
+    branchName: isBranchUser(user) ? user.branchName : null,
     note,
     amount,
     createdAt: Date.now()
@@ -1469,11 +1566,11 @@ function employeeStats(emp, from, to) {
 }
 
 route('GET', '/api/employees', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const { from, to } = monthDates();
   const employees = db.employees
-    .filter((e) => e.shopId === user.shopId)
+    .filter((e) => e.shopId === user.shopId && (isBranchUser(user) ? e.branchId === user.branchId : true))
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((e) => {
       const u = e.userId ? db.users.find((x) => x.id === e.userId) : null;
@@ -1487,14 +1584,23 @@ route('GET', '/api/employees', async (req, res) => {
 });
 
 route('POST', '/api/employees', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const body = await readBody(req);
   const name = String(body.name || '').trim();
   if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
+  let empBranch = null;
+  if (isBranchUser(user)) {
+    empBranch = db.branches.find((b) => b.id === user.branchId) || null;
+  } else if (body.branchId) {
+    empBranch = db.branches.find((b) => b.id === body.branchId && b.shopId === user.shopId) || null;
+    if (!empBranch) return send(res, 404, { error: 'BRANCH_NOT_FOUND' });
+  }
   const employee = {
     id: crypto.randomUUID(),
     shopId: user.shopId,
+    branchId: empBranch ? empBranch.id : null,
+    branchName: empBranch ? empBranch.name : null,
     name,
     phone: String(body.phone || '').trim(),
     designation: String(body.designation || '').trim(),
@@ -1512,13 +1618,18 @@ route('POST', '/api/employees', async (req, res) => {
 });
 
 route('POST', '/api/employees/:id', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const body = await readBody(req);
   const employee = db.employees.find(
-    (e) => e.id === req.params.id && e.shopId === user.shopId
+    (e) =>
+      e.id === req.params.id &&
+      e.shopId === user.shopId &&
+      (isBranchUser(user) ? e.branchId === user.branchId : true)
   );
-  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  if (!employee || (isBranchUser(user) && employee.branchId !== user.branchId)) {
+    return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  }
   if (body.name !== undefined) {
     const name = String(body.name || '').trim();
     if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
@@ -1538,12 +1649,14 @@ route('POST', '/api/employees/:id', async (req, res) => {
 });
 
 route('POST', '/api/employees/:id/delete', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const idx = db.employees.findIndex(
     (e) => e.id === req.params.id && e.shopId === user.shopId
   );
-  if (idx === -1) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  if (idx === -1 || (isBranchUser(user) && db.employees[idx].branchId !== user.branchId)) {
+    return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  }
   const emp = db.employees[idx];
   const hasPayments = db.employeePayments.some((p) => p.employeeId === emp.id);
   if (hasPayments) return send(res, 400, { error: 'EMPLOYEE_IN_USE' });
@@ -1557,11 +1670,14 @@ route('POST', '/api/employees/:id/delete', async (req, res) => {
 });
 
 route('POST', '/api/employees/:id/pay', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const body = await readBody(req);
   const employee = db.employees.find(
-    (e) => e.id === req.params.id && e.shopId === user.shopId
+    (e) =>
+      e.id === req.params.id &&
+      e.shopId === user.shopId &&
+      (isBranchUser(user) ? e.branchId === user.branchId : true)
   );
   if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
   const kind = ['salary', 'bonus', 'advance'].includes(body.kind)
@@ -1592,10 +1708,13 @@ route('POST', '/api/employees/:id/pay', async (req, res) => {
 });
 
 route('GET', '/api/employees/:id/ledger', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const employee = db.employees.find(
-    (e) => e.id === req.params.id && e.shopId === user.shopId
+    (e) =>
+      e.id === req.params.id &&
+      e.shopId === user.shopId &&
+      (isBranchUser(user) ? e.branchId === user.branchId : true)
   );
   if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
   const payments = db.employeePayments
@@ -1605,7 +1724,7 @@ route('GET', '/api/employees/:id/ledger', async (req, res) => {
 });
 
 route('GET', '/api/attendance', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const { m, from, to } = monthDates(new URL(req.url, 'http://x').searchParams.get('month'));
   const records = db.attendance.filter(
@@ -1618,11 +1737,14 @@ route('GET', '/api/attendance', async (req, res) => {
 });
 
 route('POST', '/api/attendance', async (req, res) => {
-  const user = requireAuth(req, res, ['shop']);
+  const user = requireAuth(req, res, ['shop', 'branch']);
   if (!user || !checkShopActive(user, res)) return;
   const body = await readBody(req);
   const employee = db.employees.find(
-    (e) => e.id === body.employeeId && e.shopId === user.shopId
+    (e) =>
+      e.id === body.employeeId &&
+      e.shopId === user.shopId &&
+      (isBranchUser(user) ? e.branchId === user.branchId : true)
   );
   if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
   const date = String(body.date || '').trim();
@@ -1875,8 +1997,14 @@ route('GET', '/api/backups', async (req, res) => {
 route('GET', '/api/reports', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user || !checkShopActive(user, res)) return;
-  const shopSales = db.sales.filter((s) => s.shopId === user.shopId);
-  const shopPayments = db.payments.filter((p) => p.shopId === user.shopId);
+  const shopSales = db.sales.filter(
+    (s) => s.shopId === user.shopId && (isBranchUser(user) ? s.branchId === user.branchId : true)
+  );
+  const shopPayments = db.payments.filter(
+    (p) =>
+      p.shopId === user.shopId &&
+      (isBranchUser(user) ? p.branchId === user.branchId || p.sellerId === user.id : true)
+  );
 
   const activeSales = shopSales.filter((s) => !s.returned);
   const start = todayStart();
@@ -1930,7 +2058,9 @@ route('GET', '/api/reports', async (req, res) => {
   const lowStock = lowStockAll.slice(0, 20);
   const lowStockCount = lowStockAll.length;
 
-  const shopExpenses = db.expenses.filter((e) => e.shopId === user.shopId);
+  const shopExpenses = db.expenses.filter(
+    (e) => e.shopId === user.shopId && (isBranchUser(user) ? e.branchId === user.branchId : true)
+  );
   const todayExpense = Math.round(
     shopExpenses.filter((e) => e.createdAt >= start).reduce((a, e) => a + e.amount, 0) * 100
   ) / 100;
@@ -1971,7 +2101,10 @@ route('GET', '/api/reports', async (req, res) => {
     .slice(0, 10);
 
   const sellerUsers = db.users.filter(
-    (u) => u.shopId === user.shopId && (u.role === 'seller' || u.role === 'shop')
+    (u) =>
+      u.shopId === user.shopId &&
+      (u.role === 'seller' || u.role === 'shop' || u.role === 'branch') &&
+      (isBranchUser(user) ? u.branchId === user.branchId : true)
   );
   const sellerStats = sellerUsers
     .map((u) => {

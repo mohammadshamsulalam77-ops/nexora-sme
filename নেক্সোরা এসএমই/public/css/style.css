@@ -892,3 +892,11 @@ html.light .sidebar button.active {
     box-shadow: none;
   }
 }
+
+/* ---------------- হেডার নেভ: সব বাটন এক লাইনে ---------------- */
+.topnav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.topnav::-webkit-scrollbar { display: none; }
