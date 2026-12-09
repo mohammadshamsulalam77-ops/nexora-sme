@@ -629,6 +629,9 @@ async function run() {
     assert(appTxt.includes('renderEmployees') && appTxt.includes('markAttendance') && appTxt.includes('navEmployees'), 'কর্মচারী পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navEmployees') && i18nFull.includes('attPresent') && i18nFull.includes('EMPLOYEE_IN_USE'), 'কর্মচারী ভাষা কী আছে');
     assert(serverSrc.includes("route('POST', '/api/employees'") && serverSrc.includes("route('POST', '/api/attendance'") && serverSrc.includes('employeePayments'), 'কর্মচারী রুট কোডে আছে (server)');
+    assert(appTxt.includes('renderGlobalSearch') && appTxt.includes('globalSearchAdd') && appTxt.includes('navSearch'), 'গ্লোবাল সার্চ পেজ কোডে আছে (app)');
+    assert(i18nFull.includes('navSearch') && i18nFull.includes('searchNoResults') && i18nFull.includes('sellerPostLabel'), 'সার্চ ও সেলার-সিঙ্ক ভাষা কী আছে');
+    assert(serverSrc.includes('hasLogin') && serverSrc.includes('e.userId'), 'সেলার কর্মচারী সিঙ্ক কোডে আছে (server)');
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
@@ -780,6 +783,24 @@ async function run() {
     r = await api('GET', '/api/expenses');
     const salExp = r.data.expenses.find((e) => e.note && e.note.includes('করিম মিয়া') && e.note.includes('বেতন'));
     assert(r.status === 200 && salExp && salExp.amount === 5000, 'বেতন খরচে (expense) যোগ হয়');
+
+    token = superToken;
+    r = await api('POST', '/api/sellers', { name: 'সিংক কর্মচারী', username: 'sinkemp1', password: 'pass1234', designation: 'প্যাকার', monthlySalary: 4000 });
+    assert(r.status === 200 && r.data.seller.employeeId, 'সেলার তৈরিলে কর্মচারী অটো-লিংক হয়');
+    const syncSellerId = r.data.seller.id;
+    const syncEmpId = r.data.seller.employeeId;
+    r = await api('GET', '/api/employees');
+    const syncEmp = r.data.employees.find((e) => e.id === syncEmpId);
+    assert(syncEmp && syncEmp.hasLogin && syncEmp.username === 'sinkemp1' && syncEmp.monthlySalary === 4000, 'কর্মচারী তালিকায় লগইন ও বেতন সিঙ্ক হয়');
+    r = await api('POST', '/api/sellers/' + syncSellerId + '/toggle');
+    assert(r.status === 200, 'সেলার টগল হয়');
+    r = await api('GET', '/api/employees');
+    const syncEmp2 = r.data.employees.find((e) => e.id === syncEmpId);
+    assert(syncEmp2 && syncEmp2.active === false, 'সেলার বন্ধ = কর্মচারী বন্ধ (সিঙ্ক)');
+    r = await api('POST', '/api/sellers/' + syncSellerId + '/delete');
+    assert(r.status === 200, 'সেলার মছা যায়');
+    r = await api('GET', '/api/employees');
+    assert(!r.data.employees.some((e) => e.id === syncEmpId), 'সেলার মছলে লিংকড কর্মচারীও মছে যায়');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

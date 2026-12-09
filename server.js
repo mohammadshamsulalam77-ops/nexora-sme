@@ -328,16 +328,22 @@ route('GET', '/api/sellers', async (req, res) => {
   const sellers = db.users
     .filter((u) => u.role === 'seller' && u.shopId === user.shopId)
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((u) => ({
-      id: u.id,
-      sellerName: u.sellerName,
-      username: u.username,
-      sellerCode: u.sellerCode,
-      branchId: u.branchId || null,
-      branchName: u.branchName || null,
-      active: u.active,
-      createdAt: u.createdAt
-    }));
+    .map((u) => {
+      const emp = db.employees.find((e) => e.userId === u.id);
+      return {
+        id: u.id,
+        sellerName: u.sellerName,
+        username: u.username,
+        sellerCode: u.sellerCode,
+        branchId: u.branchId || null,
+        branchName: u.branchName || null,
+        employeeId: emp ? emp.id : null,
+        designation: emp ? emp.designation : '',
+        monthlySalary: emp ? emp.monthlySalary : 0,
+        active: u.active,
+        createdAt: u.createdAt
+      };
+    });
   send(res, 200, { sellers, limit: 5 });
 });
 
@@ -369,6 +375,19 @@ route('POST', '/api/sellers', async (req, res) => {
     seller.branchName = branch.name;
   }
   db.users.push(seller);
+  // সেলার = কর্মচারী — কর্মচারী ডাটাবেজে অটো-সিংক
+  const employee = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    userId: seller.id,
+    name,
+    phone: String(body.phone || '').trim(),
+    designation: String(body.designation || '').trim() || 'সেলসম্যান',
+    monthlySalary: Math.max(0, Number(body.monthlySalary) || 0),
+    active: true,
+    createdAt: Date.now()
+  };
+  db.employees.push(employee);
   persist();
   send(res, 200, {
     ok: true,
@@ -379,6 +398,7 @@ route('POST', '/api/sellers', async (req, res) => {
       sellerCode: seller.sellerCode,
       branchId: seller.branchId || null,
       branchName: seller.branchName || null,
+      employeeId: employee.id,
       active: seller.active,
       createdAt: seller.createdAt
     }
@@ -393,6 +413,9 @@ route('POST', '/api/sellers/:id/toggle', async (req, res) => {
   );
   if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
   seller.active = !seller.active;
+  // সিঙ্ক: লগইন বন্ধ/চালু = কর্মচারীও বন্ধ/চালু
+  const linkedEmp = db.employees.find((e) => e.userId === seller.id);
+  if (linkedEmp) linkedEmp.active = seller.active;
   persist();
   send(res, 200, { ok: true, seller: { id: seller.id, active: seller.active } });
 });
@@ -406,6 +429,17 @@ route('POST', '/api/sellers/:id/delete', async (req, res) => {
   if (idx === -1) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
   const removed = db.users.splice(idx, 1)[0];
   db.sessions = db.sessions.filter((s) => s.userId !== removed.id);
+  // সিঙ্ক: সেলার মুছলে লিংকড কর্মচারীও মুছে যায় (পেমেন্ট রেকর্ড থাকলে শুধু লিংক খুলে যায়)
+  const empIdx = db.employees.findIndex((e) => e.userId === removed.id);
+  if (empIdx !== -1) {
+    const emp = db.employees[empIdx];
+    if (db.employeePayments.some((p) => p.employeeId === emp.id)) {
+      delete emp.userId;
+    } else {
+      db.employees.splice(empIdx, 1);
+      db.attendance = db.attendance.filter((a) => a.employeeId !== emp.id);
+    }
+  }
   persist();
   send(res, 200, { ok: true });
 });
@@ -1356,7 +1390,14 @@ route('GET', '/api/employees', async (req, res) => {
   const employees = db.employees
     .filter((e) => e.shopId === user.shopId)
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((e) => Object.assign({}, e, employeeStats(e, from, to)));
+    .map((e) => {
+      const u = e.userId ? db.users.find((x) => x.id === e.userId) : null;
+      return Object.assign({}, e, employeeStats(e, from, to), {
+        hasLogin: !!u,
+        username: u ? u.username : '',
+        loginActive: u ? u.active : false
+      });
+    });
   send(res, 200, { employees });
 });
 
