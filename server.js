@@ -51,6 +51,9 @@ function seed() {
     vendors: [],
     purchases: [],
     vendorPayments: [],
+    employees: [],
+    employeePayments: [],
+    attendance: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -75,6 +78,9 @@ function load() {
   if (!db.vendors) db.vendors = [];
   if (!db.purchases) db.purchases = [];
   if (!db.vendorPayments) db.vendorPayments = [];
+  if (!db.employees) db.employees = [];
+  if (!db.employeePayments) db.employeePayments = [];
+  if (!db.attendance) db.attendance = [];
   for (const c of db.customers) {
     if (!c.membership) c.membership = genMembership();
   }
@@ -1306,6 +1312,205 @@ route('POST', '/api/purchases', async (req, res) => {
   db.purchases.push(purchase);
   persist();
   send(res, 200, { ok: true, purchase });
+});
+
+/* ---- কর্মচারী (এমপ্লয়ি) ---- */
+
+const KIND_LABELS = {
+  salary: 'বেতন',
+  bonus: 'বোনাস',
+  advance: 'অ্যাডভান্স'
+};
+
+function monthDates(month) {
+  const m = /^\d{4}-\d{2}$/.test(String(month || ''))
+    ? String(month)
+    : new Date().toISOString().slice(0, 7);
+  const first = new Date(m + '-01T00:00:00Z');
+  const next = new Date(first);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return { m, from: m + '-01', to: next.toISOString().slice(0, 10) };
+}
+
+function employeeStats(emp, from, to) {
+  const pays = db.employeePayments.filter((p) => p.employeeId === emp.id);
+  const sum = (kind) =>
+    Math.round(
+      pays.filter((p) => p.kind === kind).reduce((a, p) => a + p.amount, 0) * 100
+    ) / 100;
+  const att = db.attendance.filter((a) => a.employeeId === emp.id);
+  return {
+    totalPaid: Math.round(pays.reduce((a, p) => a + p.amount, 0) * 100) / 100,
+    totalSalaryPaid: sum('salary'),
+    totalBonus: sum('bonus'),
+    totalAdvance: sum('advance'),
+    thisMonthPresent: att.filter((a) => a.status === 'present' && a.date >= from && a.date < to).length,
+    thisMonthAbsent: att.filter((a) => a.status === 'absent' && a.date >= from && a.date < to).length
+  };
+}
+
+route('GET', '/api/employees', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const { from, to } = monthDates();
+  const employees = db.employees
+    .filter((e) => e.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((e) => Object.assign({}, e, employeeStats(e, from, to)));
+  send(res, 200, { employees });
+});
+
+route('POST', '/api/employees', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
+  const employee = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    phone: String(body.phone || '').trim(),
+    designation: String(body.designation || '').trim(),
+    monthlySalary: Math.max(0, Number(body.monthlySalary) || 0),
+    active: body.active !== false,
+    createdAt: Date.now()
+  };
+  db.employees.push(employee);
+  persist();
+  send(res, 200, { ok: true, employee });
+});
+
+route('POST', '/api/employees/:id', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  if (body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
+    employee.name = name;
+  }
+  if (body.phone !== undefined) employee.phone = String(body.phone || '').trim();
+  if (body.designation !== undefined)
+    employee.designation = String(body.designation || '').trim();
+  if (body.monthlySalary !== undefined)
+    employee.monthlySalary = Math.max(0, Number(body.monthlySalary) || 0);
+  if (body.active !== undefined) employee.active = body.active !== false;
+  persist();
+  send(res, 200, { ok: true, employee });
+});
+
+route('POST', '/api/employees/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.employees.findIndex(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const emp = db.employees[idx];
+  const hasPayments = db.employeePayments.some((p) => p.employeeId === emp.id);
+  if (hasPayments) return send(res, 400, { error: 'EMPLOYEE_IN_USE' });
+  db.employees.splice(idx, 1);
+  db.attendance = db.attendance.filter((a) => a.employeeId !== emp.id);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/employees/:id/pay', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const kind = ['salary', 'bonus', 'advance'].includes(body.kind)
+    ? body.kind
+    : 'salary';
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!amount || amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  const payment = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    employeeId: employee.id,
+    kind,
+    amount,
+    note: String(body.note || '').trim(),
+    createdAt: Date.now()
+  };
+  db.employeePayments.push(payment);
+  db.expenses.push({
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    note: KIND_LABELS[kind] + ' — ' + employee.name + (payment.note ? ' (' + payment.note + ')' : ''),
+    amount,
+    createdAt: Date.now()
+  });
+  persist();
+  send(res, 200, { ok: true, payment });
+});
+
+route('GET', '/api/employees/:id/ledger', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const payments = db.employeePayments
+    .filter((p) => p.employeeId === employee.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, { employee, payments });
+});
+
+route('GET', '/api/attendance', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const { m, from, to } = monthDates(new URL(req.url, 'http://x').searchParams.get('month'));
+  const records = db.attendance.filter(
+    (a) =>
+      a.shopId === user.shopId &&
+      a.date >= from &&
+      a.date < to
+  );
+  send(res, 200, { month: m, records });
+});
+
+route('POST', '/api/attendance', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === body.employeeId && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const date = String(body.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+    return send(res, 400, { error: 'BAD_DATE' });
+  const status = ['present', 'absent', 'leave'].includes(body.status)
+    ? body.status
+    : 'present';
+  let record = db.attendance.find(
+    (a) => a.employeeId === employee.id && a.date === date
+  );
+  if (record) {
+    record.status = status;
+  } else {
+    record = {
+      id: crypto.randomUUID(),
+      shopId: user.shopId,
+      employeeId: employee.id,
+      date,
+      status
+    };
+    db.attendance.push(record);
+  }
+  persist();
+  send(res, 200, { ok: true, record });
 });
 
 /* ---- CSV এক্সপোর্ট ---- */

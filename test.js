@@ -626,6 +626,9 @@ async function run() {
       '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09aa\u09cd\u09b0\u09bf\u09a8\u09cd\u099f\u09c7\u09b0 \u09ad\u09be\u09b7\u09be \u0995\u09c0 \u0986\u099b\u09c7');
     assert(appTxt.includes('renderVendors') && appTxt.includes('openPurchase') && appTxt.includes('navVendors'), 'ভেন্ডর পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navVendors') && i18nFull.includes('purchaseDoneToast') && i18nFull.includes('VENDOR_IN_USE'), 'ভেন্ডর ভাষা কী আছে');
+    assert(appTxt.includes('renderEmployees') && appTxt.includes('markAttendance') && appTxt.includes('navEmployees'), 'কর্মচারী পেজ কোডে আছে (app)');
+    assert(i18nFull.includes('navEmployees') && i18nFull.includes('attPresent') && i18nFull.includes('EMPLOYEE_IN_USE'), 'কর্মচারী ভাষা কী আছে');
+    assert(serverSrc.includes("route('POST', '/api/employees'") && serverSrc.includes("route('POST', '/api/attendance'") && serverSrc.includes('employeePayments'), 'কর্মচারী রুট কোডে আছে (server)');
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
@@ -737,6 +740,46 @@ async function run() {
     assert(r.status === 200 && r.data.purchases.length >= 2, 'কেনাকাটার হিস্ট্রি আসে');
     r = await api('POST', '/api/products', { name: 'ভেন্ডর সাবান', sellPrice: 40, buyPrice: 30, stock: 5, vendorId });
     assert(r.status === 200 && r.data.product.vendorId === vendorId, 'প্রোডাক্ট অ্যাডে ভেন্ডর সিলেক্ট');
+
+    token = superToken;
+    r = await api('POST', '/api/employees', { name: '', phone: '01722222222' });
+    assert(r.status === 400 && r.data.error === 'NEED_EMPLOYEE_NAME', 'কর্মচারীর নাম ছাড়া হয় না');
+    r = await api('POST', '/api/employees', { name: 'করিম মিয়া', phone: '01722222222', designation: 'সেলসম্যান', monthlySalary: 8000 });
+    assert(r.status === 200 && r.data.employee.id, 'কর্মচারী তৈরি হয়');
+    const empId = r.data.employee.id;
+    r = await api('POST', '/api/employees', { name: 'সেলিনা বেগম', designation: 'ক্যাশিয়ার', monthlySalary: 6000 });
+    assert(r.status === 200, 'দ্বিতীয় কর্মচারী তৈরি হয়');
+    r = await api('POST', '/api/employees/' + empId + '/pay', { kind: 'salary', amount: 5000 });
+    assert(r.status === 200, 'কর্মচারীকে বেতন দেওয়া যায়');
+    r = await api('POST', '/api/employees/' + empId + '/pay', { kind: 'bonus', amount: 500, note: 'ঈদ' });
+    assert(r.status === 200, 'বোনাস দেওয়া যায়');
+    r = await api('POST', '/api/employees/' + empId + '/pay', { kind: 'advance', amount: 1000 });
+    assert(r.status === 200, 'অ্যাডভান্স দেওয়া যায়');
+    r = await api('POST', '/api/employees/' + empId + '/pay', { kind: 'salary', amount: -5 });
+    assert(r.status === 400 && r.data.error === 'BAD_AMOUNT', 'ঋণাত্মক টাকা যায় না');
+    r = await api('GET', '/api/employees');
+    const empRow = r.data.employees.find((e) => e.id === empId);
+    assert(empRow && empRow.totalPaid === 6500 && empRow.totalSalaryPaid === 5000 && empRow.totalBonus === 500 && empRow.totalAdvance === 1000, 'কর্মচারী রিপোর্ট: বেতন/বোনাস/অ্যাডভান্স সঠিক');
+    const now2 = new Date();
+    const todayStr = now2.getFullYear() + '-' + String(now2.getMonth() + 1).padStart(2, '0') + '-' + String(now2.getDate()).padStart(2, '0');
+    r = await api('POST', '/api/attendance', { employeeId: empId, date: todayStr, status: 'present' });
+    assert(r.status === 200 && r.data.record.status === 'present', 'হাজিরা দেওয়া যায়');
+    r = await api('POST', '/api/attendance', { employeeId: empId, date: todayStr, status: 'absent' });
+    assert(r.status === 200 && r.data.record.status === 'absent', 'হাজিরা আপডেট হয় (একই দিনে)');
+    r = await api('GET', '/api/attendance');
+    assert(r.status === 200 && r.data.records.length === 1 && r.data.records[0].status === 'absent', 'হাজিরা তালিকায় আপডেট হওয়া রেকর্ড আসে');
+    r = await api('GET', '/api/employees');
+    const empRow2 = r.data.employees.find((e) => e.id === empId);
+    assert(empRow2 && empRow2.thisMonthPresent === 0 && empRow2.thisMonthAbsent === 1, 'কর্মচারী রিপোর্টে এ মাসের হাজিরা সঠিক');
+    r = await api('GET', '/api/employees/' + empId + '/ledger');
+    assert(r.status === 200 && r.data.payments.length === 3 && r.data.payments[0].createdAt >= r.data.payments[2].createdAt, 'কর্মচারী লেজারে সব পেমেন্ট আসে (নতুন আগে)');
+    r = await api('POST', '/api/employees/' + empId + '/delete');
+    assert(r.status === 400 && r.data.error === 'EMPLOYEE_IN_USE', 'পেমেন্ট আছে এমন কর্মচারী মোছা যায় না');
+    r = await api('POST', '/api/employees/' + empId, { phone: '01833333333' });
+    assert(r.status === 200 && r.data.employee.phone === '01833333333', 'কর্মচারী এডিট হয়');
+    r = await api('GET', '/api/expenses');
+    const salExp = r.data.expenses.find((e) => e.note && e.note.includes('করিম মিয়া') && e.note.includes('বেতন'));
+    assert(r.status === 200 && salExp && salExp.amount === 5000, 'বেতন খরচে (expense) যোগ হয়');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {
