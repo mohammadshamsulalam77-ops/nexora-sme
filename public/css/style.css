@@ -650,6 +650,70 @@ td.nowrap, th.nowrap { white-space: nowrap; }
 .rcpt-width select { flex: 1; }
 
 #print-area { display: none; }
+/* ---------- সাইডবার: দ্রুত এন্ট্রি ---------- */
+.content-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+#main { flex: 1; min-width: 0; }
+.sidebar {
+  flex: 0 0 210px;
+  position: sticky;
+  top: 16px;
+  background: linear-gradient(160deg, #0a2461, #061a42);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #9fb4e0;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 2px 6px 6px;
+}
+.sidebar button {
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+  transition: background 0.15s;
+  font-family: inherit;
+}
+.sidebar button:hover { background: rgba(255, 255, 255, 0.16); }
+.sidebar button.active { background: var(--orange); color: #fff; }
+
+@media (max-width: 900px) {
+  .content-row { flex-direction: column; gap: 0; }
+  .sidebar {
+    position: static;
+    flex: none;
+    width: 100%;
+    box-sizing: border-box;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+    gap: 6px;
+    border-radius: 0;
+    margin-bottom: 4px;
+  }
+  .sb-title { display: none; }
+  .sidebar button { white-space: nowrap; flex: 0 0 auto; padding: 8px 12px; }
+}
+
 @media print {
   @page { margin: 4mm; }
   body.printing > *:not(#print-area) { display: none !important; }
