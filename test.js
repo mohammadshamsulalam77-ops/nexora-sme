@@ -651,7 +651,7 @@ async function run() {
     assert(appTxt.includes('renderSidebar') && appTxt.includes('sbNewPurchase') && appTxt.includes('openBarcodePick'), 'সাইডবার ও বারকোড-পিক কোডে আছে (app)');
     assert(i18nFull.includes('sbNewSale') && i18nFull.includes('sidebarTitle') && i18nFull.includes('barcodePrintTitle'), 'সাইডবার/বারকোড ভাষা কী আছে (i18n)');
     const idxSrc = await (await fetch(BASE + '/')).text();
-    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=30') && idxSrc.includes('topbar-barcode'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
+    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=31') && idxSrc.includes('topbar-barcode'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
 
     // বারকোড: দোকানের নিজস্ব অক্ষর (NX বাদ) + হেডার বাটন (স্ট্যাটিক)
     assert(appTxt.includes('shopInitials') && appTxt.includes('BN_INITIAL_MAP') && !appTxt.includes("'NX' + String(Date.now())"), 'অটো-বারকোড দোকানের নিজস্ব অক্ষর দিয়ে তৈরি হয় (app)');
@@ -862,6 +862,57 @@ async function run() {
     assert(r.status === 200 && r.data.logs.some((l) => l.action === 'SHOP_ADD'), 'ওনার প্যানেলে সব দোকানের অ্যাক্টিভিটি আসে');
     const logRow = r.data.logs.find((l) => l.shopName);
     assert(logRow && logRow.shopName, 'ওনার লগে দোকানের নাম যুক্ত হয়');
+
+    // ---- ব্রাঞ্চ অ্যাকাউন্ট (শাখা লগইন) ব্লক ----
+    token = superToken;
+    r = await api('POST', '/api/branches', { name: 'মিরপুর শাখা', username: 'mirpurbr', password: 'br1234' });
+    assert(r.status === 200 && r.data.branch.id, 'ব্রাঞ্চ + লগইন একসাথে তৈরি হয়');
+    const branchAccId = r.data.branch.id;
+    r = await api('POST', '/api/branches', { name: 'দ্বিতীয় শাখা', username: 'mirpurbr', password: 'br2345' });
+    assert(r.status === 400 && r.data.error === 'USERNAME_TAKEN', 'ডুপ্লিকেট ব্রাঞ্চ ইউজারনেম নেয় না');
+    r = await api('POST', '/api/login', { username: 'mirpurbr', password: 'br1234' }, false);
+    assert(r.status === 200 && r.data.user.role === 'branch', 'ব্রাঞ্চ লগইন কাজ করে');
+    const brToken = r.data.token;
+    token = brToken;
+    r = await api('POST', '/api/sales', { items: [{ productId: oilId, qty: 2 }], type: 'cash' });
+    assert(r.status === 200 && r.data.sale.branchId === branchAccId, 'ব্রাঞ্চের বিক্রয় ব্রাঞ্চের নামে জমা হয়');
+    r = await api('GET', '/api/sales?range=month');
+    assert(r.status === 200 && r.data.sales.length >= 1 && r.data.sales.every((s) => s.branchId === branchAccId), 'ব্রাঞ্চ শুধু নিজের বিক্রয় দেখে');
+    r = await api('GET', '/api/reports');
+    assert(r.status === 200 && r.data.today.count >= 1, 'ব্রাঞ্চ ড্যাশবোর্ড নিজের হিসাব দেখে');
+    r = await api('POST', '/api/employees', { name: 'শাখা কর্মী', designation: 'সেলস', monthlySalary: 5000 });
+    assert(r.status === 200 && r.data.employee.branchId === branchAccId, 'ব্রাঞ্চের কর্মচারী ব্রাঞ্চের নামে জমা হয়');
+    const brEmpId = r.data.employee.id;
+    r = await api('GET', '/api/employees');
+    assert(r.status === 200 && r.data.employees.some((e) => e.id === brEmpId), 'ব্রাঞ্চ নিজের কর্মচারী দেখে');
+    token = superToken;
+    r = await api('POST', '/api/branches', { name: 'দ্বিতীয় শাখা', username: 'brtwo', password: 'br2345' });
+    assert(r.status === 200, 'দ্বিতীয় ব্রাঞ্চ তৈরি হয়');
+    r = await api('POST', '/api/login', { username: 'brtwo', password: 'br2345' }, false);
+    assert(r.status === 200, 'দ্বিতীয় ব্রাঞ্চ লগইন');
+    token = r.data.token;
+    r = await api('GET', '/api/sales?range=month');
+    assert(r.status === 200 && r.data.sales.length === 0, 'অন্য ব্রাঞ্চের হিসাব দেখা যায় না');
+    r = await api('GET', '/api/employees');
+    assert(r.status === 200 && !r.data.employees.some((e) => e.id === brEmpId), 'অন্য ব্রাঞ্চের কর্মচারী দেখা যায় না');
+    token = superToken;
+    r = await api('GET', '/api/sales?range=month');
+    assert(r.status === 200 && r.data.sales.some((s) => s.branchId === branchAccId), 'অ্যাডমিন (মূল দোকান) সব ব্রাঞ্চের বিক্রয় দেখে');
+    r = await api('GET', '/api/employees');
+    assert(r.status === 200 && r.data.employees.some((e) => e.id === brEmpId), 'অ্যাডমিন সব ব্রাঞ্চের কর্মচারী দেখে');
+    r = await api('GET', '/api/branches');
+    assert(r.status === 200 && r.data.branches.filter((b) => b.username).length >= 2, 'ব্রাঞ্চ তালিকায় লগইন ইউজারনেম আসে');
+    r = await api('POST', '/api/branches/' + branchAccId + '/credentials', { username: 'mirpurbr2', password: 'br9999' });
+    assert(r.status === 200, 'ব্রাঞ্চ লগইন পরিবর্তন হয়');
+    r = await api('POST', '/api/login', { username: 'mirpurbr', password: 'br1234' }, false);
+    assert(r.status === 401, 'পুরনো পাসওয়ার্ড আর চলে না');
+    r = await api('POST', '/api/login', { username: 'mirpurbr2', password: 'br9999' }, false);
+    assert(r.status === 200, 'নতুন ব্রাঞ্চ লগইন কাজ করে');
+    // ব্রাঞ্চ: স্ট্যাটিক মার্কার
+    assert(serverSrc.includes("role === 'branch'") && serverSrc.includes('/api/branches/:id/credentials'), 'ব্রাঞ্চ রুট সার্ভার কোডে আছে');
+    assert(appTxt.includes('branchCreds') && appTxt.includes('dashTimer'), 'ব্রাঞ্চ UI ও লাইভ রিফ্রেশ কোডে আছে (app)');
+    assert(cssSrc.includes('flex-wrap: nowrap') && cssSrc.includes('.topnav::-webkit-scrollbar'), 'হেডার নেভ এক লাইনে CSS আছে');
+    assert(i18nFull.includes('branchCredsTitle') && i18nFull.includes('liveBadge'), 'ব্রাঞ্চ/লাইভ ভাষা কী আছে (i18n)');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {
