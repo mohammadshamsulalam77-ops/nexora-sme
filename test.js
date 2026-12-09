@@ -603,27 +603,27 @@ async function run() {
     assert(serverSrc.includes("route('GET', '/api/sales/:id'"), 'সেল-রেকর্ড API কোডে আছে');
     assert(serverSrc.includes("route('POST', '/api/purchases'") && serverSrc.includes('vendorPayments'), 'সরবরাহকারী ও কেনাকাটা API কোডে আছে');
     const catSrc = await (await fetch(BASE + '/js/catalog.js')).text();
-    assert(catSrc.includes('\u09ae\u09bf\u09b2\u09cd\u0995 \u099a\u09be') && catSrc.includes('\u099a\u09be\u09b2') && catSrc.includes('\u09aa\u09be\u099e\u09cd\u099c\u09be\u09ac\u09bf'),
-      '\u09a6\u09cb\u0995\u09be\u09a8 \u0985\u09a8\u09c1\u09af\u09be\u09df\u09c0 \u0995\u09ae\u09a8 \u09aa\u09a3\u09cd\u09af\u09c7\u09b0 \u09a4\u09be\u09b2\u09bf\u0995\u09be \u0986\u099b\u09c7 (catalog.js)');
+    assert(catSrc.includes('মিল্ক চা') && catSrc.includes('চাল') && catSrc.includes('পাঞ্জাবি'),
+      'দোকান অনুযায়ী কমন পণ্যের তালিকা আছে (catalog.js)');
     assert(appTxt.includes('product-catalog') && appTxt.includes('NEXORA_CATALOG') && appTxt.includes('updateCatalogDatalist'),
-      '\u09aa\u09cd\u09b0\u09cb\u09a1\u09be\u0995\u09cd\u099f \u09ab\u09b0\u09cd\u09ae\u09c7 \u0995\u09ae\u09a8 \u09aa\u09a3\u09cd\u09af\u09c7\u09b0 \u09a1\u09cd\u09b0\u09aa\u09a1\u09be\u0989\u09a8 \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7');
+      'প্রোডাক্ট ফর্মে কমন পণ্যের ড্রপডাউন কোডে আছে');
     assert(i18nFull.includes('catLabel') && i18nFull.includes('catGrocery') && i18nFull.includes('catTea'),
-      '\u0995\u09ae\u09a8 \u09aa\u09a3\u09cd\u09af\u09c7\u09b0 \u09a4\u09be\u09b2\u09bf\u0995\u09be\u09b0 \u09ad\u09be\u09b7\u09be \u0995\u09c0 \u0986\u099b\u09c7');
+      'কমন পণ্যের তালিকার ভাষা কী আছে');
     assert(serverSrc.includes('NEXORA_DATA_DIR'),
-      '\u09b8\u09be\u09b0\u09cd\u09ad\u09be\u09b0\u09c7 \u0995\u09be\u09b8\u09cd\u099f\u09ae \u09a1\u09c7\u099f\u09be \u09a1\u09bf\u09b0 (\u0989\u0987\u09a8\u09cd\u09a1\u09cb\u099c \u0985\u09cd\u09af\u09be\u09aa) \u09b8\u09be\u09aa\u09cb\u09b0\u09cd\u099f \u0986\u099b\u09c7');
+      'সার্ভারে কাস্টম ডেটা ডির (উইন্ডোজ অ্যাপ) সাপোর্ট আছে');
     assert(fs.existsSync('windows-app/main.js') && fs.existsSync('windows-app/package.json'),
-      '\u0989\u0987\u09a8\u09cd\u09a1\u09cb\u099c \u09a1\u09c7\u09b8\u09cd\u0995\u099f\u09aa \u0985\u09cd\u09af\u09be\u09aa\u09c7\u09b0 \u09ac\u09bf\u09b2\u09cd\u09a1 \u09ab\u09be\u0987\u09b2 \u0986\u099b\u09c7');
+      'উইন্ডোজ ডেস্কটপ অ্যাপের বিল্ড ফাইল আছে');
     assert(fs.existsSync('.github/workflows/build-windows.yml') && fs.existsSync('.github/workflows/build-apk.yml'),
-      'EXE \u0993 APK \u09ac\u09bf\u09b2\u09cd\u09a1 \u0993\u09df\u09be\u09b0\u09cd\u0995\u09ab\u09cd\u09b2\u09cb \u0986\u099b\u09c7');
+      'EXE ও APK বিল্ড ওয়ার্কফ্লো আছে');
     const barSrc = await (await fetch(BASE + '/js/barcode.js')).text();
     assert(barSrc.includes('nexoraCode128Svg') && barSrc.includes('211214') && barSrc.includes('2331112'),
-      'CODE-128 \u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u099c\u09c7\u09a8\u09be\u09b0\u09c7\u099f\u09b0 \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7 (barcode.js)');
+      'CODE-128 বারকোড জেনারেটর কোডে আছে (barcode.js)');
     assert(appTxt.includes('printBarcode') && appTxt.includes('nexoraCode128Svg') && appTxt.includes('barcode-copies'),
-      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09aa\u09cd\u09b0\u09bf\u09a8\u09cd\u099f \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7 (app)');
+      'বারকোড প্রিন্ট কোডে আছে (app)');
     assert(appTxt.includes("t('barcodePrintBtn')") && appTxt.includes('setTimeout(closeScanner, 450)'),
-      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09ac\u09be\u099f\u09a8 \u0993 \u09ae\u09cb\u09ac\u09be\u0987\u09b2 \u09b8\u09cd\u0995\u09cd\u09af\u09be\u09a8 \u0985\u09cd\u09af\u09be\u099f\u09cb-\u0995\u09cd\u09b2\u09cb\u099c \u0995\u09cb\u09a1\u09c7 \u0986\u099b\u09c7');
+      'বারকোড বাটন ও মোবাইল স্ক্যান অ্যাটো-ক্লোজ কোডে আছে');
     assert(i18nFull.includes('barcodePrintBtn') && i18nFull.includes('barcodeAutoSavedToast'),
-      '\u09ac\u09be\u09b0\u0995\u09cb\u09a1 \u09aa\u09cd\u09b0\u09bf\u09a8\u09cd\u099f\u09c7\u09b0 \u09ad\u09be\u09b7\u09be \u0995\u09c0 \u0986\u099b\u09c7');
+      'বারকোড প্রিন্টের ভাষা কী আছে');
     assert(appTxt.includes('renderVendors') && appTxt.includes('openPurchase') && appTxt.includes('navVendors'), 'ভেন্ডর পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navVendors') && i18nFull.includes('purchaseDoneToast') && i18nFull.includes('VENDOR_IN_USE'), 'ভেন্ডর ভাষা কী আছে');
     assert(appTxt.includes('renderEmployees') && appTxt.includes('markAttendance') && appTxt.includes('navEmployees'), 'কর্মচারী পেজ কোডে আছে (app)');
@@ -651,7 +651,18 @@ async function run() {
     assert(appTxt.includes('renderSidebar') && appTxt.includes('sbNewPurchase') && appTxt.includes('openBarcodePick'), 'সাইডবার ও বারকোড-পিক কোডে আছে (app)');
     assert(i18nFull.includes('sbNewSale') && i18nFull.includes('sidebarTitle') && i18nFull.includes('barcodePrintTitle'), 'সাইডবার/বারকোড ভাষা কী আছে (i18n)');
     const idxSrc = await (await fetch(BASE + '/')).text();
-    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=29'), 'index-এ সাইডবার লেআাউট ও নতুন বাস্ট আছে');
+    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=30') && idxSrc.includes('topbar-barcode'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
+
+    // বারকোড: দোকানের নিজস্ব অক্ষর (NX বাদ) + হেডার বাটন (স্ট্যাটিক)
+    assert(appTxt.includes('shopInitials') && appTxt.includes('BN_INITIAL_MAP') && !appTxt.includes("'NX' + String(Date.now())"), 'অটো-বারকোড দোকানের নিজস্ব অক্ষর দিয়ে তৈরি হয় (app)');
+    assert(appTxt.includes('topbar-barcode') && appTxt.includes("api('/api/products')"), 'হেডার বারকোড বাটন ও ফ্রেশ প্রোডাক্ট ফেচ কোডে আছে (app)');
+
+    // লাইট/ডার্ক থিম টগল (স্ট্যাটিক)
+    assert(appTxt.includes('toggleTheme') && appTxt.includes('applyTheme') && appTxt.includes('nexora_theme'), 'থিম টগল কোড আছে (app)');
+    assert(idxSrc.includes('theme-toggle') && idxSrc.includes('theme-login') && idxSrc.includes("localStorage.getItem('nexora_theme')"), 'থিম বাটন ও লগইন-প্রিভেন্শন স্ক্রিপ্ট index-এ আছে');
+    const cssSrc = await (await fetch(BASE + '/css/style.css')).text();
+    assert(cssSrc.includes('html.light .topbar') && cssSrc.includes('html.light .sidebar') && cssSrc.includes('.theme-btn'), 'লাইট থিম CSS আছে');
+    assert(i18nFull.includes('themeLight') && i18nFull.includes('themeDark'), 'থিম ভাষা কী আছে (i18n)');
 
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;

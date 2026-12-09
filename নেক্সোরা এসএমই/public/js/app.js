@@ -146,6 +146,14 @@ function enterApp() {
       ? me.sellerName + (me.sellerCode ? ' · ' + me.sellerCode : '') + (me.branchName ? ' · ' + me.branchName : '')
       : me.username;
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
+  const tb = $('#topbar-barcode');
+  if (tb) {
+    if (me.role === 'owner') tb.classList.add('hidden');
+    else {
+      tb.classList.remove('hidden');
+      tb.textContent = t('barcodePrintBtn');
+    }
+  }
   buildNav();
   renderSidebar();
   navigate(me.role === 'owner' ? 'shops' : 'dashboard');
@@ -290,6 +298,11 @@ window.onLangChange = () => {
   }
   buildNav();
   renderSidebar();
+  const tb = $('#topbar-barcode');
+  if (tb) {
+    if (me.role === 'owner') tb.classList.add('hidden');
+    else tb.textContent = t('barcodePrintBtn');
+  }
   $('#topbar-shop').textContent = me.role === 'owner' ? t('ownerPanel') : (me.shop ? me.shop.name : '');
   renderCurrent(currentTab === 'pos');
 };
@@ -1355,12 +1368,37 @@ function printBarcodeSheet(p, code, copies) {
   }, 400);
 }
 
+/* দোকানের নাম থেকে নিজস্ব অক্ষর (BEL / BE / BG) — বারকোডে CODE-128 শুধু ল্যাটিন A-Z নেয় */
+const BN_INITIAL_MAP = {
+  '\u0985': 'A', '\u0986': 'A', '\u0987': 'I', '\u0988': 'I', '\u0989': 'U', '\u098a': 'U', '\u098b': 'R', '\u098f': 'E', '\u0990': 'A', '\u0993': 'O', '\u0994': 'O',
+  '\u0995': 'K', '\u0996': 'K', '\u0997': 'G', '\u0998': 'G', '\u0999': 'N', '\u099a': 'C', '\u099b': 'C', '\u099c': 'J', '\u099d': 'J', '\u099e': 'N',
+  '\u099f': 'T', '\u09a0': 'T', '\u09a1': 'D', '\u09a2': 'D', '\u09a3': 'N', '\u09a4': 'T', '\u09a5': 'T', '\u09a6': 'D', '\u09a7': 'D', '\u09a8': 'N',
+  '\u09aa': 'P', '\u09ab': 'F', '\u09ac': 'B', '\u09ae': 'M', '\u09af': 'J', '\u09b0': 'R', '\u09b2': 'L', '\u09b6': 'S', '\u09b7': 'S', '\u09b8': 'S', '\u09b9': 'H',
+  '\u09dc': 'R', '\u09dd': 'R', '\u09de': 'Y', '\u09df': 'J'
+};
+
+function shopInitials(name) {
+  if (!name) return 'NX';
+  let out = '';
+  for (const word of String(name).trim().split(/\s+/)) {
+    if (out.length >= 3) break;
+    let ch = '';
+    for (const c of word) {
+      const cp = c.codePointAt(0);
+      if ((cp >= 0x0985 && cp <= 0x09b9) || (cp >= 0x09dc && cp <= 0x09df)) { ch = BN_INITIAL_MAP[c] || ''; break; }
+      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { ch = c.toUpperCase(); break; }
+    }
+    if (ch) out += ch;
+  }
+  return out || 'NX';
+}
+
 window.printBarcode = async (id) => {
   const p = products.find((x) => x.id === id);
   if (!p) return;
   let code = (p.barcode || '').trim();
   if (!code) {
-    code = 'NX' + String(Date.now()).slice(-9) + String(Math.floor(Math.random() * 90) + 10);
+    code = shopInitials(me && me.shop ? me.shop.name : '') + String(Date.now()).slice(-9) + String(Math.floor(Math.random() * 90) + 10);
     try {
       const r = await api('/api/products/' + id, { method: 'POST', body: { barcode: code } });
       if (r.product && r.product.barcode) code = r.product.barcode;
@@ -2600,7 +2638,11 @@ async function renderActivity() {
 
 /* ---------------- বারকোড প্রিন্ট: পণ্য বাছাই ---------------- */
 
-window.openBarcodePick = () => {
+window.openBarcodePick = async () => {
+  try {
+    const r = await api('/api/products');
+    products = r.products || [];
+  } catch (err) { /* ক্যাশ থাকলে সেটাই ব্যবহার হবে */ }
   const rows = products
     .map((p) =>
       '<button type="button" class="btn btn-sm btn-ghost" style="text-align:start;width:100%" onclick="closeModal();printBarcode(\'' + p.id + '\')">' +
@@ -2992,6 +3034,27 @@ function closeModal() {
   if (m) m.remove();
 }
 
+/* ---------------- থিম (ডার্ক/লাইট) ---------------- */
+
+function applyTheme() {
+  const light = localStorage.getItem('nexora_theme') === 'light';
+  document.documentElement.classList.toggle('light', light);
+  const label = light ? t('themeDark') : t('themeLight');
+  for (const id of ['#theme-toggle', '#theme-login']) {
+    const b = $(id);
+    if (b) {
+      b.textContent = light ? '🌙' : '☀️';
+      b.title = label;
+    }
+  }
+}
+
+window.toggleTheme = () => {
+  const isLight = localStorage.getItem('nexora_theme') === 'light';
+  localStorage.setItem('nexora_theme', isLight ? 'dark' : 'light');
+  applyTheme();
+};
+
 /* ---------------- শুরু ---------------- */
 
 $('#login-form').addEventListener('submit', async (e) => {
@@ -3013,4 +3076,5 @@ $('#login-form').addEventListener('submit', async (e) => {
 
 $('#logout-btn').addEventListener('click', logout);
 
+applyTheme();
 checkSession();
