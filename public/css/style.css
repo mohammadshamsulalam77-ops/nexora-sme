@@ -825,3 +825,70 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* ---------------- থিম টগল বাটন ---------------- */
+.theme-btn {
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 5px 7px;
+  border-radius: 8px;
+  color: inherit;
+}
+.theme-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.login-card .theme-btn:hover { background: rgba(10, 36, 97, 0.08); }
+
+/* ---------------- লাইট থিম (html.light) ---------------- */
+html.light body { background: #eef3fb; }
+html.light .login-wrap { background: linear-gradient(135deg, #eef3fb 0%, #dce8f8 55%, #e6eefb 100%); }
+html.light .topbar {
+  background: linear-gradient(135deg, #ffffff 0%, #e8effb 100%);
+  color: var(--text);
+  box-shadow: 0 2px 14px rgba(10, 36, 97, 0.14);
+}
+html.light .topbar-title { color: var(--blue-800); }
+html.light .topbar-shop { color: var(--orange-dark); text-shadow: none; }
+html.light .topnav button { color: var(--blue-800); }
+html.light .topnav button.active { background: var(--orange); color: #fff; }
+html.light .topnav button:hover:not(.active) { background: rgba(10, 36, 97, 0.08); color: var(--blue-900); }
+html.light .topbar-user { color: var(--blue-800); }
+html.light .topbar-user .btn-ghost { color: var(--blue-800); border-color: var(--border); }
+html.light .topbar-user .btn-ghost:hover { background: rgba(10, 36, 97, 0.08); }
+html.light .theme-btn:hover { background: rgba(10, 36, 97, 0.08); }
+html.light .sidebar {
+  background: linear-gradient(170deg, #ffffff 0%, #e8effb 100%);
+  box-shadow: 4px 0 18px rgba(10, 36, 97, 0.10);
+}
+html.light .sb-title { color: var(--muted); }
+html.light .sidebar button {
+  background: rgba(10, 36, 97, 0.05);
+  color: var(--blue-800);
+  box-shadow: inset 0 0 0 1px rgba(10, 36, 97, 0.08);
+}
+html.light .sidebar button.active {
+  background: linear-gradient(135deg, #ff8a2a, #ff7000);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(255, 112, 0, 0.4);
+}
+
+@media (max-width: 640px) {
+  html.light body {
+    background: linear-gradient(180deg, #eaf1fb 0%, #dce8f8 55%, #eef3fb 100%);
+    background-attachment: fixed;
+  }
+  html.light .topbar-title { color: var(--muted); }
+  html.light .topbar-shop { color: #d96a00; text-shadow: none; }
+  html.light .topnav { background: rgba(10, 36, 97, 0.06); }
+  html.light .topnav button { color: var(--blue-800); }
+  html.light .topnav button.active { background: var(--orange); color: #fff; }
+  html.light .footer { color: var(--muted); }
+  html.light .footer a { color: var(--orange-dark); }
+  html.light .dash-date {
+    background: rgba(10, 36, 97, 0.06);
+    border: 1px solid var(--border);
+    color: var(--text);
+    box-shadow: none;
+  }
+}
