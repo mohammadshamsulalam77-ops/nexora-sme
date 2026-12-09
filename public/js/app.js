@@ -946,7 +946,42 @@ async function submitSale() {
 
 /* ---------------- দোকান: প্রোডাক্ট/স্টক ---------------- */
 
+/* কমন পণ্যের ড্রপডাউন (দোকানের ধরন অনুযায়ী) — সাজেশন + ফ্রি টাইপিং */
+let catSel = 'general';
+let catSelInit = false;
+const SHOP_CAT_TO_CATALOG = { catGrocery: 'grocery', catTeaStall: 'tea', catMobile: 'mobile', catClothing: 'cloth' };
+
+function catalogItemsFor(cat) {
+  const c = window.NEXORA_CATALOG || {};
+  return c[cat] || c.general || [];
+}
+
+function catalogCatOptions() {
+  return ['general', 'tea', 'grocery', 'mobile', 'cloth']
+    .map((k) => `<option value="${k}"${k === catSel ? ' selected' : ''}>${esc(t('cat' + k[0].toUpperCase() + k.slice(1)))}</option>`)
+    .join('');
+}
+
+function fillCatalogDatalist() {
+  let dl = document.getElementById('product-catalog');
+  if (!dl) {
+    dl = document.createElement('datalist');
+    dl.id = 'product-catalog';
+    document.body.appendChild(dl);
+  }
+  dl.innerHTML = catalogItemsFor(catSel).map((n) => `<option value="${esc(n)}"></option>`).join('');
+}
+
+window.updateCatalogDatalist = (val) => {
+  catSel = val || 'general';
+  fillCatalogDatalist();
+};
+
 async function renderProducts() {
+  if (!catSelInit && me && me.shop && SHOP_CAT_TO_CATALOG[me.shop.category]) {
+    catSel = SHOP_CAT_TO_CATALOG[me.shop.category];
+    catSelInit = true;
+  }
   const main = $('#main');
   main.innerHTML = '<div class="card"><h2>📦 ' + esc(t('navProducts').replace(/^\S+\s/, '')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
   try {
@@ -964,7 +999,8 @@ async function renderProducts() {
         <h2>${esc(t('addProductTitle'))}</h2>
         <form id="product-form">
           <div class="form-grid">
-            <div><label>${esc(t('productName'))} *</label><input name="name" required placeholder="${esc(t('productNamePh'))}" /></div>
+            <div><label>${esc(t('productName'))} *</label><input name="name" required list="product-catalog" placeholder="${esc(t('productNamePh'))}" /></div>
+            <div><label>${esc(t('catLabel'))}</label><select id="product-catalog-cat" onchange="updateCatalogDatalist(this.value)">${catalogCatOptions()}</select></div>
             <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end;">
               <div><label>${esc(t('barcodeLabel'))}</label><input name="barcode" id="new-barcode" dir="ltr" autocomplete="off" /></div>
               <button type="button" class="btn btn-blue btn-sm" id="scan-new-btn" style="height:42px">${esc(t('scanBtnSmall'))}</button>
@@ -989,6 +1025,7 @@ async function renderProducts() {
         <div id="product-table"></div>
       </div>`;
 
+    fillCatalogDatalist();
     const updateUnitLabels = () => {
       const unit = ($('#new-unit').value || '').trim() || t('unitBase');
       const ps = Number($('#new-packsize').value) || 1;
@@ -1044,6 +1081,7 @@ function renderProductTable() {
               <td class="ta-r"><span class="badge ${p.stock === 0 ? 'badge-red' : p.stock <= (p.lowStock || 5) ? 'badge-orange' : 'badge-green'}">${p.stock === 0 ? esc(t('outOfStockBadge')) : fmt(p.stock)}</span></td>
               <td>
                 <button class="btn btn-sm btn-blue" onclick="addStock('${p.id}', ${p.stock})">${esc(t('addStockBtn'))}</button>
+                <button class="btn btn-sm btn-ghost" onclick="printBarcode('${p.id}')">${esc(t('barcodePrintBtn'))}</button>
                 <button class="btn btn-sm btn-danger" onclick="deleteProduct('${p.id}')">${esc(t('btnDelete'))}</button>
               </td>
             </tr>`).join('')}
@@ -1091,6 +1129,84 @@ window.deleteProduct = (id) => {
   api('/api/products/' + id + '/delete', { method: 'POST' })
     .then(() => { toast(t('deletedToast')); renderProducts(); })
     .catch((err) => toast(terr(err), true));
+};
+
+/* ---------------- বারকোড প্রিন্ট ---------------- */
+
+function printBarcodeSheet(p, code, copies) {
+  const shopName = me && me.shop && me.shop.name ? me.shop.name : 'Nexora SME';
+  const svg = window.nexoraCode128Svg(code, { height: 40, module: 1.5 });
+  const unit = p.unit || t('unitBase');
+  const labelHtml =
+    '<div class="bl">' +
+    '<div class="bl-shop">' + esc(shopName) + '</div>' +
+    '<div class="bl-name">' + esc(p.name) + '</div>' +
+    '<div class="bl-price">' + taka(p.sellPrice) + ' / ' + esc(unit) + '</div>' +
+    '<div class="bl-code">' + svg + '</div>' +
+    '</div>';
+  const html = `<!doctype html><html><head><meta charset="utf-8" /><title>${esc(p.name)} — ${esc(code)}</title><style>
+    @page { margin: 6mm; }
+    body { margin: 0; font-family: 'Hind Siliguri', 'Poppins', sans-serif; }
+    .labels { display: flex; flex-wrap: wrap; gap: 4mm; }
+    .bl { width: 46mm; border: 1px dashed #999; padding: 2mm 2mm 0; text-align: center; box-sizing: border-box; page-break-inside: avoid; }
+    .bl-shop { font-size: 9px; color: #444; }
+    .bl-name { font-size: 11px; font-weight: 700; }
+    .bl-price { font-size: 12px; font-weight: 700; color: #b45309; }
+    .bl-code { margin-top: 1mm; }
+    .bl-code svg { max-width: 100%; height: auto; }
+  </style></head><body><div class="labels">${labelHtml.repeat(copies)}</div></body></html>`;
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('title', 'barcode-print');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0;';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+    setTimeout(() => iframe.remove(), 10000);
+  }, 400);
+}
+
+window.printBarcode = async (id) => {
+  const p = products.find((x) => x.id === id);
+  if (!p) return;
+  let code = (p.barcode || '').trim();
+  if (!code) {
+    code = 'NX' + String(Date.now()).slice(-9) + String(Math.floor(Math.random() * 90) + 10);
+    try {
+      const r = await api('/api/products/' + id, { method: 'POST', body: { barcode: code } });
+      if (r.product && r.product.barcode) code = r.product.barcode;
+      p.barcode = code;
+      toast(t('barcodeAutoSavedToast'));
+      renderProductTable();
+    } catch (err) {
+      toast(terr(err), true);
+      return;
+    }
+  }
+  const preview = window.nexoraCode128Svg(code, { height: 52, module: 2 });
+  openModal(`
+    <h3>${esc(t('barcodePrintTitle'))}</h3>
+    <p style="margin:6px 0 2px"><strong>${esc(p.name)}</strong></p>
+    <p style="margin:0 0 8px;color:var(--muted)">${esc(t('buyPrice', { unit: t('unitBase') }))}: <strong>${taka(p.sellPrice)}</strong></p>
+    <div style="text-align:center;background:#fff;border:1px dashed var(--border);border-radius:10px;padding:10px">${preview}</div>
+    <label>${esc(t('barcodeCopiesLabel'))}</label>
+    <input id="barcode-copies" type="number" min="1" max="24" step="1" value="1" dir="ltr" />
+    <div class="form-actions">
+      <button class="btn btn-primary" id="barcode-print-btn">${esc(t('browserPrintBtn'))}</button>
+    </div>`);
+  $('#barcode-print-btn').addEventListener('click', () => {
+    const n = Math.min(24, Math.max(1, Math.floor(Number($('#barcode-copies').value) || 1)));
+    closeModal();
+    printBarcodeSheet(p, code, n);
+  });
 };
 
 /* ---------------- দোকান: কাস্টমার ও বাকি ---------------- */
@@ -1936,6 +2052,7 @@ window.openPurchase = async (vendorId) => {
     <button type="button" class="btn btn-sm btn-blue" id="pur-add">＋ ${esc(t('purchaseAddItem'))}</button>
     <p style="margin:10px 0 0;text-align:end"><strong>${esc(t('purchaseTotalLabel'))}:</strong> <span id="pur-total">${taka(0)}</span></p>
     <div class="form-actions"><button class="btn btn-primary" id="pur-save">${esc(t('purchaseSaveBtn'))}</button></div>`);
+  fillCatalogDatalist();
   const rowsEl = $('#pur-rows');
   const rows = () => Array.from(rowsEl.querySelectorAll('.pur-row'));
   const updateTotal = () => {
@@ -1952,7 +2069,7 @@ window.openPurchase = async (vendorId) => {
     div.innerHTML = `
       <div class="pur-prod-cell">
         <select class="pur-prod"><option value="">${esc(t('purchaseProductLabel'))}</option><option value="__new__">${esc(t('purchaseNewProduct'))}</option>${opts}</select>
-        <input class="pur-name" placeholder="${esc(t('purchaseNewNameLabel'))}" style="display:none" />
+        <input class="pur-name" list="product-catalog" placeholder="${esc(t('purchaseNewNameLabel'))}" style="display:none" />
         <input class="pur-sell" type="number" min="0" step="0.01" dir="ltr" placeholder="${esc(t('purchaseSellPriceLabel'))}" style="display:none" />
       </div>
       <input class="pur-qty" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('purchaseQtyLabel'))}" />
@@ -2049,6 +2166,7 @@ function isMobileDevice() {
 
 function openScanner(callback) {
   scanCallback = callback || null;
+  scanHeld = '';
   if (mobileScan) {
     toast(t('mobileConnectedToast'));
     return;
@@ -2267,15 +2385,27 @@ async function startScanner() {
     status.textContent = t('scanFound', { code });
     beep();
     if (scanCallback) {
-      scanCallback(code);
+      const cb = scanCallback;
+      scanCallback = null;
+      cb(code);
+      toast(t('scanFound', { code }));
+      setTimeout(closeScanner, 450);
     } else {
       await scanToCart(code);
-      setTimeout(() => { if (scanLoopRunning) status.textContent = t('scanAimAgain'); }, 800);
+      toast(t('scanFound', { code }));
+      setTimeout(closeScanner, 450);
     }
   };
   try {
     if ('BarcodeDetector' in window) {
-      const detector = new window.BarcodeDetector();
+      let detector;
+      try {
+        detector = new window.BarcodeDetector({
+          formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'qr_code', 'data_matrix', 'pdf417']
+        });
+      } catch (e1) {
+        detector = new window.BarcodeDetector();
+      }
       scanStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' }
       });

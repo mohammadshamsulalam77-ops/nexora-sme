@@ -1,0 +1,87 @@
+name: অ্যান্ড্রয়েড অ্যাপ বানানো (APK)
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'দোকানের ওয়েবসাইটের ঠিকানা (URL)'
+        required: false
+        default: 'https://nexora-sme.onrender.com'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ inputs.app_url || 'https://nexora-sme.onrender.com' }}
+    steps:
+      - name: কোড ডাউনলোড
+        uses: actions/checkout@v4
+
+      - name: Node.js সেটআপ
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Java সেটআপ
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: ক্যাপাসিটর প্রজেক্ট তৈরি
+        run: |
+          mkdir -p apkapp/www
+          cd apkapp
+          npm init -y > /dev/null
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --no-audit --no-fund
+          cat > www/index.html <<'HTML'
+          <!doctype html>
+          <html>
+          <head>
+            <meta charset="utf-8" />
+            <title>Nexora SME</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <style>
+              body { font-family: sans-serif; background: linear-gradient(160deg, #0b2a5b, #123f8f); color: #fff;
+                     display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; }
+            </style>
+          </head>
+          <body>
+            <div>
+              <h1>নেক্সোরা এসএমই</h1>
+              <p>চালু হচ্ছে… ইন্টারনেট কানেকশন দেখুন</p>
+            </div>
+            <script>window.location.replace('__APP_URL__');</script>
+          </body>
+          </html>
+          HTML
+          sed -i "s|__APP_URL__|${APP_URL}|g" www/index.html
+          cat > capacitor.config.json <<JSON
+          {
+            "appId": "com.nexoratechnologies.sme",
+            "appName": "Nexora SME",
+            "webDir": "www",
+            "android": { "allowMixedContent": false },
+            "server": { "url": "${APP_URL}" }
+          }
+          JSON
+          npx cap add android
+          npx cap sync android
+
+      - name: APK বিল্ড
+        working-directory: apkapp/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK ফাইলের নাম বদল
+        run: |
+          mkdir -p apkapp/out
+          cp apkapp/android/app/build/outputs/apk/debug/app-debug.apk apkapp/out/Nexora-SME.apk
+
+      - name: APK আপলোড (ডাউনলোডের জন্য)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-SME-APK
+          path: apkapp/out/Nexora-SME.apk
+          if-no-files-found: error
+          retention-days: 30

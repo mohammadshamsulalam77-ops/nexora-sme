@@ -1,0 +1,37 @@
+name: উইন্ডোজ অ্যাপ বানানো (EXE)
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: কোড ডাউনলোড
+        uses: actions/checkout@v4
+
+      - name: Node.js সেটআপ
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: সার্ভার ফাইল অ্যাপের ভেতরে কপি
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path windows-app/server | Out-Null
+          Copy-Item server.js windows-app/server/
+          Copy-Item -Recurse -Force public windows-app/server/public
+
+      - name: বিল্ড (EXE তৈরি)
+        working-directory: windows-app
+        run: |
+          npm install
+          npx electron-builder --win
+
+      - name: EXE ফাইল আপলোড (ডাউনলোডের জন্য)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-SME-Windows
+          path: |
+            windows-app/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
