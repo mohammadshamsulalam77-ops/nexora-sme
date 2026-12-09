@@ -632,6 +632,12 @@ async function run() {
     assert(appTxt.includes('renderGlobalSearch') && appTxt.includes('globalSearchAdd') && appTxt.includes('navSearch'), 'গ্লোবাল সার্চ পেজ কোডে আছে (app)');
     assert(i18nFull.includes('navSearch') && i18nFull.includes('searchNoResults') && i18nFull.includes('sellerPostLabel'), 'সার্চ ও সেলার-সিঙ্ক ভাষা কী আছে');
     assert(serverSrc.includes('hasLogin') && serverSrc.includes('e.userId'), 'সেলার কর্মচারী সিঙ্ক কোডে আছে (server)');
+    assert(appTxt.includes('prodCatLabel') && appTxt.includes('productSizeLabel') && appTxt.includes('packSizeHint'), 'পণ্যের কেটাগরি/সাইজ/প্যাক ফর্ম কোডে আছে (app)');
+    assert(i18nFull.includes('prodCatLabel') && i18nFull.includes('packSizeHint'), 'পণ্য কেটাগরি ভাষা কী আছে');
+    assert(serverSrc.includes('body.category !== undefined') && serverSrc.includes('body.size !== undefined'), 'পণ্য কেটাগরি/সাইজ সেভ কোডে আছে (server)');
+    assert(appTxt.includes('joinDateLabel') && appTxt.includes('thJoinDate') && appTxt.includes('memberSinceLabel'), 'যোগদান + মেম্বারশিপ তারিখ কোডে আছে (app)');
+    assert(i18nFull.includes('joinDateLabel') && i18nFull.includes('memberSinceLabel'), 'যোগদান/মেম্বারশিপ ভাষা কী আছে');
+    assert(serverSrc.includes('joinDate') && serverSrc.includes('membershipStart'), 'যোগদান ও মেম্বারশিপ স্টার্ট সেভ কোডে আছে (server)');
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
@@ -780,9 +786,17 @@ async function run() {
     assert(r.status === 400 && r.data.error === 'EMPLOYEE_IN_USE', 'পেমেন্ট আছে এমন কর্মচারী মোছা যায় না');
     r = await api('POST', '/api/employees/' + empId, { phone: '01833333333' });
     assert(r.status === 200 && r.data.employee.phone === '01833333333', 'কর্মচারী এডিট হয়');
+    r = await api('POST', '/api/employees/' + empId, { joinDate: '2025-01-15' });
+    assert(r.status === 200 && r.data.employee.joinDate === '2025-01-15', 'কর্মচারীর যোগদানের তারিখ সেভ/আপডেট হয়');
     r = await api('GET', '/api/expenses');
     const salExp = r.data.expenses.find((e) => e.note && e.note.includes('করিম মিয়া') && e.note.includes('বেতন'));
     assert(r.status === 200 && salExp && salExp.amount === 5000, 'বেতন খরচে (expense) যোগ হয়');
+
+    token = superToken;
+    r = await api('POST', '/api/products', { name: 'ক্যাটাগরি চিপস', sellPrice: 25, buyPrice: 18, stock: 30, category: 'grocery', size: '500 গ্রাম', packSize: 12 });
+    assert(r.status === 200 && r.data.product.category === 'grocery' && r.data.product.size === '500 গ্রাম' && r.data.product.packSize === 12, 'পণ্যে কেটাগরি, সাইজ ও প্যাক সাইজ সেভ হয়');
+    r = await api('POST', '/api/products/' + r.data.product.id, { category: 'tea', size: '250 গ্রাম' });
+    assert(r.status === 200 && r.data.product.category === 'tea' && r.data.product.size === '250 গ্রাম', 'পণ্য এডিটে কেটাগরি/সাইজ আপডেট হয়');
 
     token = superToken;
     r = await api('POST', '/api/sellers', { name: 'সিংক কর্মচারী', username: 'sinkemp1', password: 'pass1234', designation: 'প্যাকার', monthlySalary: 4000 });

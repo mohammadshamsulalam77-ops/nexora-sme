@@ -275,7 +275,7 @@ async function renderShops() {
                     <td>${s.active
                       ? '<span class="badge badge-green">' + esc(t('activeBadge')) + '</span>'
                       : '<span class="badge badge-red">' + esc(t('inactiveBadge')) + '</span>'}</td>
-                    <td>${dt(s.createdAt)}</td>
+                    <td>${dt(s.createdAt)}${s.membershipStart ? `<br /><small style="color:var(--muted)">📅 ${esc(t('memberSinceLabel'))}: ${esc(dfull(s.membershipStart))}</small>` : ''}</td>
                     <td>
                       <button class="btn btn-sm ${s.active ? 'btn-danger' : 'btn-green'}"
                         onclick="toggleShop('${s.id}')">${s.active ? esc(t('btnDeactivate')) : esc(t('btnActivate'))}</button>
@@ -1116,13 +1116,14 @@ async function renderProducts() {
         <form id="product-form">
           <div class="form-grid">
             <div><label>${esc(t('productName'))} *</label><input name="name" required list="product-catalog" placeholder="${esc(t('productNamePh'))}" /></div>
-            <div><label>${esc(t('catLabel'))}</label><select id="product-catalog-cat" onchange="updateCatalogDatalist(this.value)">${catalogCatOptions()}</select></div>
+            <div><label>${esc(t('prodCatLabel'))}</label><select name="category" id="product-catalog-cat" onchange="updateCatalogDatalist(this.value)">${catalogCatOptions()}</select></div>
+            <div><label>${esc(t('productSizeLabel'))}</label><input name="size" placeholder="${esc(t('productSizePh'))}" /></div>
             <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end;">
               <div><label>${esc(t('barcodeLabel'))}</label><input name="barcode" id="new-barcode" dir="ltr" autocomplete="off" /></div>
               <button type="button" class="btn btn-blue btn-sm" id="scan-new-btn" style="height:42px">${esc(t('scanBtnSmall'))}</button>
             </div>
             <div><label>${esc(t('unitLabel'))}</label><input name="unit" id="new-unit" placeholder="${esc(t('unitPh'))}" /></div>
-            <div><label id="packsize-label">${esc(t('packSizeLabel', { unit: t('unitBase') }))}</label><input name="packSize" id="new-packsize" type="number" min="1" step="1" dir="ltr" placeholder="${esc(t('packSizePh'))}" /></div>
+            <div><label id="packsize-label">${esc(t('packSizeLabel', { unit: t('unitBase') }))}</label><input name="packSize" id="new-packsize" type="number" min="1" step="1" dir="ltr" placeholder="${esc(t('packSizePh'))}" /><small style="color:var(--muted);font-size:12px">${esc(t('packSizeHint'))}</small></div>
             <div><label id="buy-price-label">${esc(t('buyPrice', { unit: t('unitBase') }))}</label><input name="buyPrice" type="number" min="0" step="0.01" dir="ltr" /></div>
             <div><label id="sell-price-label">${esc(t('sellPrice', { unit: t('unitBase') }))} *</label><input name="sellPrice" type="number" min="0" step="0.01" required dir="ltr" /></div>
             <div><label id="stock-label">${esc(t('stockQty'))}</label><input name="stock" type="number" min="0" step="1" dir="ltr" /></div>
@@ -1190,7 +1191,7 @@ function renderProductTable() {
         <tbody>
           ${list.map((p) => `
             <tr>
-              <td><strong>${esc(p.name)}</strong>${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}${p.vendorName ? `<br /><small style="color:var(--muted)">🚚 ${esc(p.vendorName)}</small>` : ''}</td>
+              <td><strong>${esc(p.name)}</strong>${p.category ? ` <span class="badge badge-purple">${esc(t('cat' + p.category[0].toUpperCase() + p.category.slice(1)) || p.category)}</span>` : ''}${p.size ? ` <small style="color:var(--muted)">📏 ${esc(p.size)}</small>` : ''}${p.packSize > 1 ? ` <small style="color:var(--muted)">🧶 1 × ${fmt(p.packSize)}</small>` : ''}${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}${p.vendorName ? `<br /><small style="color:var(--muted)">🚚 ${esc(p.vendorName)}</small>` : ''}</td>
               <td dir="ltr">${esc(p.barcode || '—')}</td>
               <td class="ta-r">${taka(p.buyPrice)}</td>
               <td class="ta-r">${taka(p.sellPrice)}</td>
@@ -1835,6 +1836,7 @@ async function renderEmployees() {
             <div><label>${esc(t('employeePostLabel'))}</label><input name="designation" placeholder="${esc(t('employeePostPh'))}" /></div>
             <div><label>${esc(t('employeePhoneLabel'))}</label><input name="phone" dir="ltr" placeholder="${esc(t('phonePh'))}" /></div>
             <div><label>${esc(t('employeeSalaryLabel'))}</label><input name="monthlySalary" type="number" min="0" step="0.01" dir="ltr" placeholder="0" /></div>
+            <div><label>${esc(t('joinDateLabel'))}</label><input name="joinDate" type="date" dir="ltr" value="${todayStr}" /></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('employeeAddBtn'))}</button></div>
         </form>
@@ -1860,7 +1862,7 @@ async function renderEmployees() {
           ? '<p style="color:var(--muted)">' + esc(t('noEmployees')) + '</p>'
           : `<div class="table-wrap"><table>
               <thead><tr>
-                <th>${esc(t('thName'))}</th><th>${esc(t('thPost'))}</th><th>${esc(t('thPhone'))}</th>
+                <th>${esc(t('thName'))}</th><th>${esc(t('thPost'))}</th><th>${esc(t('thPhone'))}</th><th>${esc(t('thJoinDate'))}</th>
                 <th class="ta-r">${esc(t('thMonthlySalary'))}</th><th class="ta-r">${esc(t('thAttendance'))}</th>
                 <th class="ta-r">${esc(t('thTotalPaid'))}</th><th>${esc(t('thActions'))}</th>
               </tr></thead>
@@ -1870,6 +1872,7 @@ async function renderEmployees() {
                     <td><strong>${esc(e.name)}</strong>${e.active ? '' : ' <span class="badge badge-red">' + esc(t('thStatus')) + ': ✕</span>'}${e.hasLogin ? ' <span class="badge badge-purple">🔑 ' + esc(e.username) + '</span>' : ''}</td>
                     <td>${e.designation ? esc(e.designation) : '<span style="color:var(--muted)">—</span>'}</td>
                     <td dir="ltr">${e.phone ? esc(e.phone) : '<span style="color:var(--muted)">—</span>'}</td>
+                    <td class="nowrap">${e.joinDate ? esc(e.joinDate) : '<span style="color:var(--muted)">—</span>'}</td>
                     <td class="ta-r">${taka(e.monthlySalary)}</td>
                     <td class="ta-r">✅ ${fmt(e.thisMonthPresent || 0)} / ❌ ${fmt(e.thisMonthAbsent || 0)}</td>
                     <td class="ta-r">${taka(e.totalPaid || 0)}</td>
@@ -1989,6 +1992,8 @@ window.editEmployee = async (id, name) => {
       <input name="phone" dir="ltr" value="${esc(emp.phone || '')}" />
       <label>${esc(t('employeeSalaryLabel'))}</label>
       <input name="monthlySalary" type="number" min="0" step="0.01" dir="ltr" value="${emp.monthlySalary || 0}" />
+      <label>${esc(t('joinDateLabel'))}</label>
+      <input name="joinDate" type="date" dir="ltr" value="${emp.joinDate || ''}" />
       <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('saveBtn'))}</button></div>
     </form>`);
   $('#edit-emp-form').addEventListener('submit', async (e) => {
