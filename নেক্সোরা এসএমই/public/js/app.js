@@ -159,7 +159,7 @@ function buildNav() {
   const nav = $('#main-nav');
   nav.innerHTML = '';
   const tabs = me.role === 'owner'
-    ? [['shops', 'navShops'], ['newshop', 'navNewShop']]
+    ? [['shops', 'navShops'], ['newshop', 'navNewShop'], ['activity', 'navActivity']]
     : me.role === 'seller'
       ? [
           ['dashboard', 'navDashboard'],
@@ -183,7 +183,8 @@ function buildNav() {
           ...(me.shop && me.shop.type === 'super' ? [['branches', 'navBranches']] : []),
           ['sellers', 'navSellers'],
           ['employees', 'navEmployees'],
-          ['sales', 'navSales']
+          ['sales', 'navSales'],
+          ['activity', 'navActivity']
         ];
   for (const [id, key] of tabs) {
     const btn = document.createElement('button');
@@ -223,6 +224,7 @@ function renderCurrent(keepCart = false) {
   else if (currentTab === 'employees') renderEmployees();
   else if (currentTab === 'branches') renderBranches();
   else if (currentTab === 'sales') renderSales();
+  else if (currentTab === 'activity') renderActivity();
 }
 
 window.onLangChange = () => {
@@ -332,10 +334,11 @@ window.editCredentials = (id) => {
 };
 
 window.deleteShop = (id, name) => {
-  if (!confirm(t('deleteShopConfirm', { name }))) return;
-  api('/api/shops/' + id + '/delete', { method: 'POST' })
-    .then(() => { toast(t('shopDeletedToast')); renderShops(); })
-    .catch((err) => toast(terr(err), true));
+  askPassword(t('deleteShopConfirm', { name }), (pw) => {
+    api('/api/shops/' + id + '/delete', { method: 'POST', body: { password: pw } })
+      .then(() => { toast(t('shopDeletedToast')); renderShops(); })
+      .catch((err) => toast(terr(err), true));
+  });
 };
 
 async function renderNewShop() {
@@ -1242,10 +1245,11 @@ window.addStock = (id, current) => {
 };
 
 window.deleteProduct = (id) => {
-  if (!confirm(t('deleteProductConfirm'))) return;
-  api('/api/products/' + id + '/delete', { method: 'POST' })
-    .then(() => { toast(t('deletedToast')); renderProducts(); })
-    .catch((err) => toast(terr(err), true));
+  askPassword(t('deleteProductConfirm'), (pw) => {
+    api('/api/products/' + id + '/delete', { method: 'POST', body: { password: pw } })
+      .then(() => { toast(t('deletedToast')); renderProducts(); })
+      .catch((err) => toast(terr(err), true));
+  });
 };
 
 /* ---------------- বারকোড প্রিন্ট ---------------- */
@@ -1532,14 +1536,16 @@ async function renderExpenses() {
   }
 }
 
-window.deleteExpense = async (id) => {
-  try {
-    await api('/api/expenses/' + id + '/delete', { method: 'POST' });
-    toast(t('expenseDeleteToast'));
-    renderExpenses();
-  } catch (err) {
-    toast(terr(err), true);
-  }
+window.deleteExpense = (id) => {
+  askPassword(t('deleteAnyConfirm'), async (pw) => {
+    try {
+      await api('/api/expenses/' + id + '/delete', { method: 'POST', body: { password: pw } });
+      toast(t('expenseDeleteToast'));
+      renderExpenses();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
 };
 
 /* ---------------- দোকান: কিস্তি (EMI) ---------------- */
@@ -1790,15 +1796,16 @@ window.sellerPass = (id, name) => {
   });
 };
 
-window.sellerDelete = async (id, name) => {
-  if (!confirm(t('sellerDeleteConfirm', { name }))) return;
-  try {
-    await api('/api/sellers/' + id + '/delete', { method: 'POST' });
-    toast(t('sellerDeletedToast'));
-    renderSellers();
-  } catch (err) {
-    toast(terr(err), true);
-  }
+window.sellerDelete = (id, name) => {
+  askPassword(t('sellerDeleteConfirm', { name }), async (pw) => {
+    try {
+      await api('/api/sellers/' + id + '/delete', { method: 'POST', body: { password: pw } });
+      toast(t('sellerDeletedToast'));
+      renderSellers();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
 };
 
 async function renderEmployees() {
@@ -2012,15 +2019,16 @@ window.editEmployee = async (id, name) => {
   });
 };
 
-window.deleteEmployee = async (id, name) => {
-  if (!confirm(t('employeeDeleteConfirm', { name }))) return;
-  try {
-    await api('/api/employees/' + id + '/delete', { method: 'POST' });
-    toast(t('deletedToast'));
-    renderEmployees();
-  } catch (err) {
-    toast(terr(err), true);
-  }
+window.deleteEmployee = (id, name) => {
+  askPassword(t('employeeDeleteConfirm', { name }), async (pw) => {
+    try {
+      await api('/api/employees/' + id + '/delete', { method: 'POST', body: { password: pw } });
+      toast(t('deletedToast'));
+      renderEmployees();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
 };
 
 async function renderBranches() {
@@ -2099,15 +2107,16 @@ window.branchToggle = async (id) => {
   }
 };
 
-window.branchDelete = async (id, name) => {
-  if (!confirm(t('branchDeleteConfirm', { name }))) return;
-  try {
-    await api('/api/branches/' + id + '/delete', { method: 'POST' });
-    toast(t('branchDeletedToast'));
-    renderBranches();
-  } catch (err) {
-    toast(terr(err), true);
-  }
+window.branchDelete = (id, name) => {
+  askPassword(t('branchDeleteConfirm', { name }), async (pw) => {
+    try {
+      await api('/api/branches/' + id + '/delete', { method: 'POST', body: { password: pw } });
+      toast(t('branchDeletedToast'));
+      renderBranches();
+    } catch (err) {
+      toast(terr(err), true);
+    }
+  });
 };
 
 window.emiDetails = async (id) => {
@@ -2338,10 +2347,11 @@ window.editVendor = (id) => {
 window.deleteVendor = (id) => {
   const v = vendorCache.find((x) => x.id === id);
   if (!v) return;
-  if (!confirm(t('vendorDeleteConfirm', { name: v.name }))) return;
-  api('/api/vendors/' + id + '/delete', { method: 'POST', body: {} })
-    .then(() => { toast(t('deletedToast')); renderVendors(); })
-    .catch((err) => toast(terr(err), true));
+  askPassword(t('vendorDeleteConfirm', { name: v.name }), (pw) => {
+    api('/api/vendors/' + id + '/delete', { method: 'POST', body: { password: pw } })
+      .then(() => { toast(t('deletedToast')); renderVendors(); })
+      .catch((err) => toast(terr(err), true));
+  });
 };
 
 window.payVendor = (id) => {
@@ -2469,6 +2479,64 @@ window.openPurchase = async (vendorId) => {
     }
   });
 };
+
+/* ---------------- পাসওয়ার্ড নিশ্চিত করানি (ডিলিট) ---------------- */
+
+function askPassword(msg, cb) {
+  openModal(
+    '<h3>' + esc(t('deletePasswordTitle')) + '</h3>' +
+    '<p style="color:var(--muted);margin:6px 0 10px">' + esc(msg) + '</p>' +
+    '<form id="pw-confirm-form">' +
+    '<div><label>' + esc(t('password')) + '</label>' +
+    '<input type="password" id="pw-confirm-input" required autocomplete="current-password" /></div>' +
+    '<button type="submit" class="btn btn-danger" style="margin-top:12px;width:100%">' + esc(t('btnDelete')) + '</button>' +
+    '</form>'
+  );
+  $('#pw-confirm-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const pw = $('#pw-confirm-input').value;
+    closeModal();
+    cb(pw);
+  });
+}
+
+/* ---------------- অ্যাক্টিভিটি লগ ---------------- */
+
+async function renderActivity() {
+  const main = $('#main');
+  main.innerHTML = '<div class="card"><h2>\ud83d\udccb ' + esc(t('activityTitle')) + '</h2><p>' + esc(t('loading')) + '</p></div>';
+  try {
+    const { logs } = await api('/api/activity');
+    if (!logs || !logs.length) {
+      main.innerHTML = '<div class="card"><h2>\ud83d\udccb ' + esc(t('activityTitle')) + '</h2><p style="color:var(--muted)">' + esc(t('activityEmpty')) + '</p></div>';
+      return;
+    }
+    const rows = logs.map((l) => {
+      const who = esc(l.username || '') +
+        (l.shopName ? ' <span class="badge badge-purple">' + esc(l.shopName) + '</span>' : '');
+      return '<tr>' +
+        '<td style="white-space:nowrap">' + esc(dfull(l.createdAt)) + '</td>' +
+        '<td>' + who + '</td>' +
+        '<td>' + esc(t('act' + (l.action || 'UNKNOWN'))) + '</td>' +
+        '<td style="color:var(--muted)">' + esc(l.details || '') + '</td>' +
+        '</tr>';
+    }).join('');
+    main.innerHTML =
+      '<div class="card">' +
+      '<h2>\ud83d\udccb ' + esc(t('activityTitle')) + '</h2>' +
+      '<div style="overflow-x:auto"><table>' +
+      '<thead><tr>' +
+      '<th>' + esc(t('thDate')) + '</th>' +
+      '<th>' + esc(t('thUser')) + '</th>' +
+      '<th>' + esc(t('thActions')) + '</th>' +
+      '<th>' + esc(t('thDetails')) + '</th>' +
+      '</tr></thead>' +
+      '<tbody>' + rows + '</tbody>' +
+      '</table></div></div>';
+  } catch (err) {
+    main.innerHTML = '<div class="card"><p>' + esc(terr(err)) + '</p></div>';
+  }
+}
 
 window.downloadCsv = async (kind) => {
   try {

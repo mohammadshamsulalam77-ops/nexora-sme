@@ -278,7 +278,7 @@ async function run() {
       'খরচের তালিকা: ২টি খরচ, মোট ৳৬২০.৫০');
 
     const delId = rent.id;
-    r = await api('POST', '/api/expenses/' + delId + '/delete');
+    r = await api('POST', '/api/expenses/' + delId + '/delete', { password: 'newpass9' });
     assert(r.status === 200, 'খরচ মুছে ফেলা হয়');
     r = await api('GET', '/api/expenses');
     assert(r.data.expenses.length === 1 && r.data.total === 120.5, 'মোছার পর খরচ ১টি, মোট ৳১২০.৫০');
@@ -474,7 +474,7 @@ async function run() {
     assert(r.status === 400 && r.data.error === 'SELLER_LIMIT', '৬ষ্ঠ সেলার যোগ হয় না (সীমা ৫)');
 
     token = shopToken;
-    r = await api('POST', '/api/sellers/' + sellerOneId + '/delete');
+    r = await api('POST', '/api/sellers/' + sellerOneId + '/delete', { password: 'newpass9' });
     assert(r.status === 200, 'সেলার মুছে ফেলা যায়');
     r = await api('POST', '/api/sellers', { name: 'নতুন সেলার', username: 'sellernew', password: 'sell1234' });
     assert(r.status === 200, 'মুছে ফেললে আবার জায়গা ফাঁকা হয়, নতুন সেলার যোগ হয়');
@@ -642,6 +642,11 @@ async function run() {
     assert(appTxt.includes('thReceiptNo') && appTxt.includes('s.receiptNo'), 'সেলস হিস্ট্রিতে রিসিট নং কলাম আছে');
     assert(i18nFull.includes('thReceiptNo') && i18nFull.includes('rcptSeller'), 'রিসিট/সেলস পার্সন ভাষা কী আছে');
 
+    // ডিলিটে পাসওয়ার্ড + অ্যাক্টিভিটি লগ (স্ট্যাটিক)
+    assert(serverSrc.includes('verifyPassword') && serverSrc.includes("route('GET', '/api/activity'") && serverSrc.includes('logActivity'), 'ডিলিট-পাসওয়ার্ড ও অ্যাক্টিভিটি রুট সার্ভার কোডে আছে');
+    assert(appTxt.includes('askPassword') && appTxt.includes('renderActivity') && appTxt.includes('navActivity'), 'পাসওয়ার্ড-মোডাল ও অ্যাক্টিভিটি পেজ কোডে আছে (app)');
+    assert(i18nFull.includes('navActivity') && i18nFull.includes('WRONG_PASSWORD') && i18nFull.includes('deletePasswordHint'), 'পাসওয়ার্ড/অ্যাক্টিভিটি ভাষা কী আছে (i18n)');
+
     // দোকানের ধরন (ছোট/সুপার) + শাখা
     token = ownerToken;
     r = await api('POST', '/api/shops', {
@@ -708,7 +713,7 @@ async function run() {
     assert(mainStats && mainStats.todayTotal === 130 && mainStats.todayCount === 1, 'মূল দোকানের হিসাব আলাদা আসে');
     r = await api('POST', '/api/branches/' + branch1 + '/toggle');
     assert(r.status === 200 && r.data.branch.active === false, 'শাখা বন্ধ করা যায়');
-    r = await api('POST', '/api/branches/' + branch2 + '/delete');
+    r = await api('POST', '/api/branches/' + branch2 + '/delete', { password: 'super123' });
     assert(r.status === 200, 'শাখা মুছে ফেলা যায়');
     r = await api('GET', '/api/branches');
     assert(r.data.branches.length === 1 && !r.data.branches.some((b) => b.id === branch2), 'মুছে ফেলা শাখা তালিকায় নেই');
@@ -742,6 +747,8 @@ async function run() {
     const vRow = r.data.vendors.find((v) => v.id === vendorId);
     assert(vRow && vRow.totalPurchased === 620 && vRow.due === 120, 'ভেন্ডর রিপোর্ট: মোট কেনা ও বাকি সঠিক');
     r = await api('POST', '/api/vendors/' + vendorId + '/delete');
+    assert(r.status === 403 && r.data.error === 'WRONG_PASSWORD', 'পাসওয়ার্ড ছাড়া ভেন্ডর ডিলিট হয় না');
+    r = await api('POST', '/api/vendors/' + vendorId + '/delete', { password: 'super123' });
     assert(r.status === 400 && r.data.error === 'VENDOR_IN_USE', 'কেনাকাটা আছে এমন ভেন্ডর মোছা যায় না');
     r = await api('POST', '/api/vendors/' + vendorId + '/pay', { amount: 50 });
     assert(r.status === 200 && r.data.due === 70, 'ভেন্ডরকে টাকা দিলে বাকি কমে');
@@ -811,10 +818,33 @@ async function run() {
     r = await api('GET', '/api/employees');
     const syncEmp2 = r.data.employees.find((e) => e.id === syncEmpId);
     assert(syncEmp2 && syncEmp2.active === false, 'সেলার বন্ধ = কর্মচারী বন্ধ (সিঙ্ক)');
-    r = await api('POST', '/api/sellers/' + syncSellerId + '/delete');
+    r = await api('POST', '/api/sellers/' + syncSellerId + '/delete', { password: 'super123' });
     assert(r.status === 200, 'সেলার মছা যায়');
     r = await api('GET', '/api/employees');
     assert(!r.data.employees.some((e) => e.id === syncEmpId), 'সেলার মছলে লিংকড কর্মচারীও মছে যায়');
+
+    // ডিলিটে পাসওয়ার্ড যাচাই + অ্যাক্টিভিটি লগ
+    token = superToken;
+    r = await api('POST', '/api/products', { name: 'লগ চিপস', sellPrice: 10, buyPrice: 5, stock: 10 });
+    const pwProdId = r.data.product.id;
+    r = await api('POST', '/api/sales', { items: [{ productId: pwProdId, qty: 1, price: 10 }], type: 'cash' });
+    assert(r.status === 200, 'লগ টেস্টের বিক্রি হয়');
+    r = await api('POST', '/api/products/' + pwProdId + '/delete');
+    assert(r.status === 403 && r.data.error === 'WRONG_PASSWORD', 'পাসওয়ার্ড ছাড়া পণ্য ডিলিট হয় না');
+    r = await api('POST', '/api/products/' + pwProdId + '/delete', { password: 'ভুলপাস' });
+    assert(r.status === 403 && r.data.error === 'WRONG_PASSWORD', 'ভুল পাসওয়ার্ডেও ডিলিট হয় না');
+    r = await api('POST', '/api/products/' + pwProdId + '/delete', { password: 'super123' });
+    assert(r.status === 200 && r.data.ok, 'সঠিক পাসওয়ার্ডে ডিলিট হয়');
+    r = await api('GET', '/api/activity');
+    assert(r.status === 200 && r.data.logs.length > 0, 'দোকান প্যানেলে অ্যাক্টিভিটি লগ আসে');
+    assert(r.data.logs.some((l) => l.action === 'PRODUCT_DELETE'), 'লগে পণ্য-ডিলিট এন্ট্রি আছে');
+    assert(r.data.logs.some((l) => l.action === 'SALE'), 'লগে বিক্রির এন্ট্রি আছে');
+    assert(r.data.logs[0].createdAt >= r.data.logs[r.data.logs.length - 1].createdAt, 'লগ নতুন আগে সজানো');
+    token = ownerToken;
+    r = await api('GET', '/api/activity');
+    assert(r.status === 200 && r.data.logs.some((l) => l.action === 'SHOP_ADD'), 'ওনার প্যানেলে সব দোকানের অ্যাক্টিভিটি আসে');
+    const logRow = r.data.logs.find((l) => l.shopName);
+    assert(logRow && logRow.shopName, 'ওনার লগে দোকানের নাম যুক্ত হয়');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

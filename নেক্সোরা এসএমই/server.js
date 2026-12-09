@@ -37,6 +37,35 @@ function makeUser(username, password, role, shopId) {
   };
 }
 
+function verifyPassword(user, password) {
+  if (!user || !user.salt || !password) return false;
+  return hashPassword(String(password), user.salt) === user.passwordHash;
+}
+
+function logActivity(user, action, details) {
+  if (!user) return;
+  db.activityLog.push({
+    id: crypto.randomUUID(),
+    shopId: user.shopId || null,
+    userId: user.id,
+    username: user.username,
+    role: user.role,
+    action: String(action || ''),
+    details: String(details || ''),
+    createdAt: Date.now()
+  });
+  if (db.activityLog.length > 2000) db.activityLog = db.activityLog.slice(-2000);
+}
+
+async function requirePassword(req, res, user) {
+  const body = await readBody(req);
+  if (!verifyPassword(user, String(body.password || ''))) {
+    send(res, 403, { error: 'WRONG_PASSWORD' });
+    return null;
+  }
+  return body;
+}
+
 function seed() {
   db = {
     users: [],
@@ -51,6 +80,10 @@ function seed() {
     vendors: [],
     purchases: [],
     vendorPayments: [],
+    employees: [],
+    employeePayments: [],
+    attendance: [],
+    activityLog: [],
     sessions: []
   };
   db.users.push(makeUser(OWNER_USERNAME, OWNER_PASSWORD, 'owner', null));
@@ -75,12 +108,17 @@ function load() {
   if (!db.vendors) db.vendors = [];
   if (!db.purchases) db.purchases = [];
   if (!db.vendorPayments) db.vendorPayments = [];
+  if (!db.employees) db.employees = [];
+  if (!db.employeePayments) db.employeePayments = [];
+  if (!db.attendance) db.attendance = [];
+  if (!db.activityLog) db.activityLog = [];
   for (const c of db.customers) {
     if (!c.membership) c.membership = genMembership();
   }
   for (const s of db.shops) {
     if (s.type !== 'small' && s.type !== 'super') s.type = 'super';
     if (typeof s.category !== 'string') s.category = '';
+    if (!s.membershipStart) s.membershipStart = s.createdAt || Date.now();
   }
   for (const u of db.users) {
     if (u.role === 'seller' && u.branchId) {
@@ -272,6 +310,7 @@ route('POST', '/api/login', async (req, res) => {
   }
   const token = crypto.randomBytes(24).toString('hex');
   db.sessions.push({ token, userId: user.id, createdAt: Date.now() });
+  logActivity(user, 'LOGIN', user.role);
   persist();
   send(res, 200, {
     token,
@@ -285,6 +324,22 @@ route('POST', '/api/logout', async (req, res) => {
   db.sessions = db.sessions.filter((s) => s.token !== token);
   persist();
   send(res, 200, { ok: true });
+});
+
+route('GET', '/api/activity', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  let logs = user.role === 'owner'
+    ? db.activityLog.slice()
+    : db.activityLog.filter((l) => l.shopId === user.shopId);
+  logs.sort((a, b) => b.createdAt - a.createdAt);
+  if (user.role === 'owner') {
+    for (const l of logs) {
+      const sh = l.shopId ? db.shops.find((s) => s.id === l.shopId) : null;
+      l.shopName = sh ? sh.name : '';
+    }
+  }
+  send(res, 200, { logs: logs.slice(0, 300) });
 });
 
 route('GET', '/api/me', async (req, res) => {
@@ -322,16 +377,22 @@ route('GET', '/api/sellers', async (req, res) => {
   const sellers = db.users
     .filter((u) => u.role === 'seller' && u.shopId === user.shopId)
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((u) => ({
-      id: u.id,
-      sellerName: u.sellerName,
-      username: u.username,
-      sellerCode: u.sellerCode,
-      branchId: u.branchId || null,
-      branchName: u.branchName || null,
-      active: u.active,
-      createdAt: u.createdAt
-    }));
+    .map((u) => {
+      const emp = db.employees.find((e) => e.userId === u.id);
+      return {
+        id: u.id,
+        sellerName: u.sellerName,
+        username: u.username,
+        sellerCode: u.sellerCode,
+        branchId: u.branchId || null,
+        branchName: u.branchName || null,
+        employeeId: emp ? emp.id : null,
+        designation: emp ? emp.designation : '',
+        monthlySalary: emp ? emp.monthlySalary : 0,
+        active: u.active,
+        createdAt: u.createdAt
+      };
+    });
   send(res, 200, { sellers, limit: 5 });
 });
 
@@ -363,6 +424,20 @@ route('POST', '/api/sellers', async (req, res) => {
     seller.branchName = branch.name;
   }
   db.users.push(seller);
+  logActivity(user, 'SELLER_ADD', name);
+  // সেলার = কর্মচারী — কর্মচারী ডাটাবেজে অটো-সিংক
+  const employee = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    userId: seller.id,
+    name,
+    phone: String(body.phone || '').trim(),
+    designation: String(body.designation || '').trim() || 'সেলসম্যান',
+    monthlySalary: Math.max(0, Number(body.monthlySalary) || 0),
+    active: true,
+    createdAt: Date.now()
+  };
+  db.employees.push(employee);
   persist();
   send(res, 200, {
     ok: true,
@@ -373,6 +448,7 @@ route('POST', '/api/sellers', async (req, res) => {
       sellerCode: seller.sellerCode,
       branchId: seller.branchId || null,
       branchName: seller.branchName || null,
+      employeeId: employee.id,
       active: seller.active,
       createdAt: seller.createdAt
     }
@@ -387,6 +463,10 @@ route('POST', '/api/sellers/:id/toggle', async (req, res) => {
   );
   if (!seller) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
   seller.active = !seller.active;
+  logActivity(user, 'SELLER_TOGGLE', seller.sellerName || seller.username);
+  // সিঙ্ক: লগইন বন্ধ/চালু = কর্মচারীও বন্ধ/চালু
+  const linkedEmp = db.employees.find((e) => e.userId === seller.id);
+  if (linkedEmp) linkedEmp.active = seller.active;
   persist();
   send(res, 200, { ok: true, seller: { id: seller.id, active: seller.active } });
 });
@@ -398,8 +478,22 @@ route('POST', '/api/sellers/:id/delete', async (req, res) => {
     (u) => u.role === 'seller' && u.id === req.params.id && u.shopId === user.shopId
   );
   if (idx === -1) return send(res, 404, { error: 'SELLER_NOT_FOUND' });
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
   const removed = db.users.splice(idx, 1)[0];
+  logActivity(user, 'SELLER_DELETE', removed.sellerName || removed.username);
   db.sessions = db.sessions.filter((s) => s.userId !== removed.id);
+  // সিঙ্ক: সেলার মুছলে লিংকড কর্মচারীও মুছে যায় (পেমেন্ট রেকর্ড থাকলে শুধু লিংক খুলে যায়)
+  const empIdx = db.employees.findIndex((e) => e.userId === removed.id);
+  if (empIdx !== -1) {
+    const emp = db.employees[empIdx];
+    if (db.employeePayments.some((p) => p.employeeId === emp.id)) {
+      delete emp.userId;
+    } else {
+      db.employees.splice(empIdx, 1);
+      db.attendance = db.attendance.filter((a) => a.employeeId !== emp.id);
+    }
+  }
   persist();
   send(res, 200, { ok: true });
 });
@@ -566,11 +660,13 @@ route('POST', '/api/shops', async (req, res) => {
     address: String(body.address || '').trim(),
     type,
     category: String(body.category || '').trim(),
+    membershipStart: Date.now(),
     active: true,
     createdAt: Date.now()
   };
   db.shops.push(shop);
   db.users.push(makeUser(username, password, 'shop', shop.id));
+  logActivity(user, 'SHOP_ADD', shop.name);
   persist();
   send(res, 200, { ok: true, shop });
 });
@@ -581,6 +677,7 @@ route('POST', '/api/shops/:id/toggle', async (req, res) => {
   const shop = db.shops.find((s) => s.id === req.params.id);
   if (!shop) return send(res, 404, { error: 'SHOP_NOT_FOUND' });
   shop.active = !shop.active;
+  logActivity(user, 'SHOP_TOGGLE', shop.name + ' — ' + (shop.active ? 'ON' : 'OFF'));
   persist();
   send(res, 200, { ok: true, shop });
 });
@@ -613,6 +710,8 @@ route('POST', '/api/shops/:id/credentials', async (req, res) => {
 route('POST', '/api/shops/:id/delete', async (req, res) => {
   const user = requireAuth(req, res, ['owner']);
   if (!user) return;
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
   const shop = db.shops.find((s) => s.id === req.params.id);
   if (!shop) return send(res, 404, { error: 'SHOP_NOT_FOUND' });
   db.shops = db.shops.filter((s) => s.id !== shop.id);
@@ -621,6 +720,7 @@ route('POST', '/api/shops/:id/delete', async (req, res) => {
   db.customers = db.customers.filter((c) => c.shopId !== shop.id);
   db.sales = db.sales.filter((s) => s.shopId !== shop.id);
   db.payments = db.payments.filter((p) => p.shopId !== shop.id);
+  logActivity(user, 'SHOP_DELETE', shop.name);
   persist();
   send(res, 200, { ok: true });
 });
@@ -677,6 +777,8 @@ route('POST', '/api/products', async (req, res) => {
     stock,
     unit,
     packSize,
+    category: String(body.category || '').trim(),
+    size: String(body.size || '').trim(),
     lowStock,
     warrantyMonths,
     vendorId: vendor ? vendor.id : null,
@@ -684,6 +786,7 @@ route('POST', '/api/products', async (req, res) => {
     createdAt: Date.now()
   };
   db.products.push(product);
+  logActivity(user, 'PRODUCT_ADD', product.name);
   persist();
   send(res, 200, { ok: true, product });
 });
@@ -707,6 +810,8 @@ route('POST', '/api/products/:id', async (req, res) => {
     if (ps < 1) ps = 1;
     product.packSize = ps;
   }
+  if (body.category !== undefined) product.category = String(body.category).trim();
+  if (body.size !== undefined) product.size = String(body.size).trim();
   if (body.lowStock !== undefined) {
     product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   }
@@ -720,6 +825,7 @@ route('POST', '/api/products/:id', async (req, res) => {
     product.vendorId = v ? v.id : null;
     product.vendorName = v ? v.name : null;
   }
+  logActivity(user, 'PRODUCT_EDIT', product.name);
   persist();
   send(res, 200, { ok: true, product });
 });
@@ -727,9 +833,16 @@ route('POST', '/api/products/:id', async (req, res) => {
 route('POST', '/api/products/:id/delete', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user || !checkShopActive(user, res)) return;
+  const prod = db.products.find(
+    (p) => p.id === req.params.id && p.shopId === user.shopId
+  );
+  if (!prod) return send(res, 404, { error: 'NOT_FOUND' });
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
   db.products = db.products.filter(
     (p) => !(p.id === req.params.id && p.shopId === user.shopId)
   );
+  logActivity(user, 'PRODUCT_DELETE', prod.name);
   persist();
   send(res, 200, { ok: true });
 });
@@ -969,6 +1082,7 @@ route('POST', '/api/sales', async (req, res) => {
     customer.due = Math.round((customer.due + total) * 100) / 100;
   }
   db.sales.push(sale);
+  logActivity(user, 'SALE', sale.receiptNo + ' — ' + String(total));
   if (saleType === 'emi') {
     const remaining = round2(total - emiDown);
     const perInstall = Math.round((remaining / emiMonths) * 100) / 100;
@@ -1099,6 +1213,7 @@ route('POST', '/api/expenses', async (req, res) => {
     createdAt: Date.now()
   };
   db.expenses.push(expense);
+  logActivity(user, 'EXPENSE_ADD', expense.note + ' — ' + String(expense.amount));
   persist();
   send(res, 200, { ok: true, expense });
 });
@@ -1110,7 +1225,11 @@ route('POST', '/api/expenses/:id/delete', async (req, res) => {
     (e) => e.id === req.params.id && e.shopId === user.shopId
   );
   if (idx === -1) return send(res, 404, { error: 'NOT_FOUND' });
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
+  const exp = db.expenses[idx];
   db.expenses.splice(idx, 1);
+  logActivity(user, 'EXPENSE_DELETE', exp.note + ' — ' + String(exp.amount));
   persist();
   send(res, 200, { ok: true });
 });
@@ -1163,6 +1282,7 @@ route('POST', '/api/vendors', async (req, res) => {
     createdAt: Date.now()
   };
   db.vendors.push(vendor);
+  logActivity(user, 'VENDOR_ADD', vendor.name);
   persist();
   send(res, 200, { ok: true, vendor });
 });
@@ -1189,6 +1309,8 @@ route('POST', '/api/vendors/:id', async (req, res) => {
 route('POST', '/api/vendors/:id/delete', async (req, res) => {
   const user = requireAuth(req, res, ['shop']);
   if (!user || !checkShopActive(user, res)) return;
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
   const idx = db.vendors.findIndex(
     (v) => v.id === req.params.id && v.shopId === user.shopId
   );
@@ -1196,7 +1318,9 @@ route('POST', '/api/vendors/:id/delete', async (req, res) => {
   if (db.purchases.some((p) => p.vendorId === req.params.id)) {
     return send(res, 400, { error: 'VENDOR_IN_USE' });
   }
+  const vendor = db.vendors[idx];
   db.vendors.splice(idx, 1);
+  logActivity(user, 'VENDOR_DELETE', vendor.name);
   persist();
   send(res, 200, { ok: true });
 });
@@ -1218,6 +1342,7 @@ route('POST', '/api/vendors/:id/pay', async (req, res) => {
     amount,
     createdAt: Date.now()
   });
+  logActivity(user, 'VENDOR_PAY', vendor.name + ' — ' + String(amount));
   persist();
   send(res, 200, { ok: true, due: vendorDueOf(vendor.id) });
 });
@@ -1306,6 +1431,224 @@ route('POST', '/api/purchases', async (req, res) => {
   db.purchases.push(purchase);
   persist();
   send(res, 200, { ok: true, purchase });
+});
+
+/* ---- কর্মচারী (এমপ্লয়ি) ---- */
+
+const KIND_LABELS = {
+  salary: 'বেতন',
+  bonus: 'বোনাস',
+  advance: 'অ্যাডভান্স'
+};
+
+function monthDates(month) {
+  const m = /^\d{4}-\d{2}$/.test(String(month || ''))
+    ? String(month)
+    : new Date().toISOString().slice(0, 7);
+  const first = new Date(m + '-01T00:00:00Z');
+  const next = new Date(first);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return { m, from: m + '-01', to: next.toISOString().slice(0, 10) };
+}
+
+function employeeStats(emp, from, to) {
+  const pays = db.employeePayments.filter((p) => p.employeeId === emp.id);
+  const sum = (kind) =>
+    Math.round(
+      pays.filter((p) => p.kind === kind).reduce((a, p) => a + p.amount, 0) * 100
+    ) / 100;
+  const att = db.attendance.filter((a) => a.employeeId === emp.id);
+  return {
+    totalPaid: Math.round(pays.reduce((a, p) => a + p.amount, 0) * 100) / 100,
+    totalSalaryPaid: sum('salary'),
+    totalBonus: sum('bonus'),
+    totalAdvance: sum('advance'),
+    thisMonthPresent: att.filter((a) => a.status === 'present' && a.date >= from && a.date < to).length,
+    thisMonthAbsent: att.filter((a) => a.status === 'absent' && a.date >= from && a.date < to).length
+  };
+}
+
+route('GET', '/api/employees', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const { from, to } = monthDates();
+  const employees = db.employees
+    .filter((e) => e.shopId === user.shopId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((e) => {
+      const u = e.userId ? db.users.find((x) => x.id === e.userId) : null;
+      return Object.assign({}, e, employeeStats(e, from, to), {
+        hasLogin: !!u,
+        username: u ? u.username : '',
+        loginActive: u ? u.active : false
+      });
+    });
+  send(res, 200, { employees });
+});
+
+route('POST', '/api/employees', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
+  const employee = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    name,
+    phone: String(body.phone || '').trim(),
+    designation: String(body.designation || '').trim(),
+    monthlySalary: Math.max(0, Number(body.monthlySalary) || 0),
+    joinDate: /^\d{4}-\d{2}-\d{2}$/.test(String(body.joinDate || ''))
+      ? String(body.joinDate)
+      : new Date().toLocaleDateString('en-CA'),
+    active: body.active !== false,
+    createdAt: Date.now()
+  };
+  db.employees.push(employee);
+  logActivity(user, 'EMPLOYEE_ADD', employee.name);
+  persist();
+  send(res, 200, { ok: true, employee });
+});
+
+route('POST', '/api/employees/:id', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  if (body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (!name) return send(res, 400, { error: 'NEED_EMPLOYEE_NAME' });
+    employee.name = name;
+  }
+  if (body.phone !== undefined) employee.phone = String(body.phone || '').trim();
+  if (body.designation !== undefined)
+    employee.designation = String(body.designation || '').trim();
+  if (body.monthlySalary !== undefined)
+    employee.monthlySalary = Math.max(0, Number(body.monthlySalary) || 0);
+  if (body.active !== undefined) employee.active = body.active !== false;
+  if (body.joinDate !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(body.joinDate || ''))) {
+    employee.joinDate = String(body.joinDate);
+  }
+  persist();
+  send(res, 200, { ok: true, employee });
+});
+
+route('POST', '/api/employees/:id/delete', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const idx = db.employees.findIndex(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (idx === -1) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const emp = db.employees[idx];
+  const hasPayments = db.employeePayments.some((p) => p.employeeId === emp.id);
+  if (hasPayments) return send(res, 400, { error: 'EMPLOYEE_IN_USE' });
+  const body = await requirePassword(req, res, user);
+  if (!body) return;
+  db.employees.splice(idx, 1);
+  db.attendance = db.attendance.filter((a) => a.employeeId !== emp.id);
+  logActivity(user, 'EMPLOYEE_DELETE', emp.name);
+  persist();
+  send(res, 200, { ok: true });
+});
+
+route('POST', '/api/employees/:id/pay', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const kind = ['salary', 'bonus', 'advance'].includes(body.kind)
+    ? body.kind
+    : 'salary';
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!amount || amount <= 0) return send(res, 400, { error: 'BAD_AMOUNT' });
+  const payment = {
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    employeeId: employee.id,
+    kind,
+    amount,
+    note: String(body.note || '').trim(),
+    createdAt: Date.now()
+  };
+  db.employeePayments.push(payment);
+  logActivity(user, 'EMPLOYEE_PAY', employee.name + ' — ' + (KIND_LABELS[kind] || kind) + ' ' + String(amount));
+  db.expenses.push({
+    id: crypto.randomUUID(),
+    shopId: user.shopId,
+    note: KIND_LABELS[kind] + ' — ' + employee.name + (payment.note ? ' (' + payment.note + ')' : ''),
+    amount,
+    createdAt: Date.now()
+  });
+  persist();
+  send(res, 200, { ok: true, payment });
+});
+
+route('GET', '/api/employees/:id/ledger', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const employee = db.employees.find(
+    (e) => e.id === req.params.id && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const payments = db.employeePayments
+    .filter((p) => p.employeeId === employee.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  send(res, 200, { employee, payments });
+});
+
+route('GET', '/api/attendance', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const { m, from, to } = monthDates(new URL(req.url, 'http://x').searchParams.get('month'));
+  const records = db.attendance.filter(
+    (a) =>
+      a.shopId === user.shopId &&
+      a.date >= from &&
+      a.date < to
+  );
+  send(res, 200, { month: m, records });
+});
+
+route('POST', '/api/attendance', async (req, res) => {
+  const user = requireAuth(req, res, ['shop']);
+  if (!user || !checkShopActive(user, res)) return;
+  const body = await readBody(req);
+  const employee = db.employees.find(
+    (e) => e.id === body.employeeId && e.shopId === user.shopId
+  );
+  if (!employee) return send(res, 404, { error: 'EMPLOYEE_NOT_FOUND' });
+  const date = String(body.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+    return send(res, 400, { error: 'BAD_DATE' });
+  const status = ['present', 'absent', 'leave'].includes(body.status)
+    ? body.status
+    : 'present';
+  let record = db.attendance.find(
+    (a) => a.employeeId === employee.id && a.date === date
+  );
+  if (record) {
+    record.status = status;
+  } else {
+    record = {
+      id: crypto.randomUUID(),
+      shopId: user.shopId,
+      employeeId: employee.id,
+      date,
+      status
+    };
+    db.attendance.push(record);
+  }
+  logActivity(user, 'ATTENDANCE', employee.name + ' — ' + date + ' ' + status);
+  persist();
+  send(res, 200, { ok: true, record });
 });
 
 /* ---- CSV এক্সপোর্ট ---- */
