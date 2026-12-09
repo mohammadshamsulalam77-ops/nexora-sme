@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="780" font-family="'Hind Siliguri','Noto Sans Bengali',sans-serif">
+  <defs>
+    <linearGradient id="hd" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a2461"/><stop offset="1" stop-color="#061a42"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="400" height="780" fill="#f4f7fc"/>
+  <rect x="0" y="0" width="400" height="780" fill="none" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="160" y="762" width="80" height="6" rx="3" fill="#cbd5e1"/>
+
+  <!-- মোবাইল হেডার -->
+  <rect width="400" height="92" fill="url(#hd)"/>
+  <text x="16" y="30" font-size="11" fill="#b8c7e8" font-weight="600">নেক্সোরা এসএমই</text>
+  <text x="16" y="62" font-size="24" fill="#ffb35c" font-weight="800">রহমান স্টোর</text>
+  <text x="16" y="82" font-size="10.5" fill="#cfdcf5">🛒 নতুন বিক্রি · 📦 ক্রয় · 👤 কাস্টমার · 💸 খরচ · 👷 কর্মচারী ›</text>
+
+  <!-- দ্রুত এন্ট্রি স্ট্রিপ (মোবাইলে হরাইজন্টাল) -->
+  <rect x="0" y="92" width="400" height="46" fill="url(#hd)"/>
+  <g font-size="11.5" font-weight="600">
+    <rect x="8" y="100" width="92" height="30" rx="8" fill="#ff7000"/><text x="54" y="120" text-anchor="middle" fill="#fff">🛒 নতুন বিক্রি</text>
+    <rect x="106" y="100" width="92" height="30" rx="8" fill="rgba(255,255,255,0.10)"/><text x="152" y="120" text-anchor="middle" fill="#fff">📦 নতুন ক্রয়</text>
+    <rect x="204" y="100" width="90" height="30" rx="8" fill="rgba(255,255,255,0.10)"/><text x="249" y="120" text-anchor="middle" fill="#fff">➕ নতুন পণ্য</text>
+    <rect x="300" y="100" width="92" height="30" rx="8" fill="rgba(255,255,255,0.10)"/><text x="346" y="120" text-anchor="middle" fill="#fff">👤 কাস্টমার ›</text>
+  </g>
+
+  <!-- কন্টেন্ট -->
+  <rect x="12" y="152" width="376" height="86" rx="12" fill="#fff4ea" stroke="#ffd9b3" stroke-width="1.5"/>
+  <text x="28" y="180" font-size="11.5" fill="#64748b">আজকের বিক্রি</text>
+  <text x="28" y="212" font-size="22" fill="#0a2461" font-weight="700">৳ ৫,২০০</text>
+
+  <rect x="12" y="248" width="182" height="86" rx="12" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+  <text x="26" y="276" font-size="11.5" fill="#64748b">আজকের লাভ</text>
+  <text x="26" y="308" font-size="20" fill="#15803d" font-weight="700">৳ ১,৩৫০</text>
+
+  <rect x="206" y="248" width="182" height="86" rx="12" fill="#eef3fb" stroke="#c7d7f2" stroke-width="1.5"/>
+  <text x="220" y="276" font-size="11.5" fill="#64748b">মোট বাকি</text>
+  <text x="220" y="308" font-size="20" fill="#0a2461" font-weight="700">৳ ১২,৪০০</text>
+
+  <rect x="12" y="348" width="376" height="180" rx="12" fill="#ffffff"/>
+  <text x="28" y="378" font-size="14" fill="#0a2461" font-weight="700">দ্রুত কাজ</text>
+  <g font-size="12" fill="#1e293b">
+    <rect x="26" y="392" width="168" height="52" rx="10" fill="#eef3fb"/><text x="110" y="423" text-anchor="middle">🔍 সার্চ</text>
+    <rect x="206" y="392" width="168" height="52" rx="10" fill="#eef3fb"/><text x="290" y="423" text-anchor="middle">📋 রিসিট স্ক্যান</text>
+    <rect x="26" y="454" width="168" height="52" rx="10" fill="#eef3fb"/><text x="110" y="485" text-anchor="middle">🧾 খরচ</text>
+    <rect x="206" y="454" width="168" height="52" rx="10" fill="#eef3fb"/><text x="290" y="485" text-anchor="middle">📊 রিপোর্ট</text>
+  </g>
+
+  <!-- নিচের নেভ -->
+  <rect x="0" y="700" width="400" height="52" fill="#0a2461"/>
+  <g font-size="10.5" fill="#cfdcf5">
+    <text x="40" y="730" text-anchor="middle">🏠 হোম</text>
+    <text x="120" y="730" text-anchor="middle">🛒 বিক্রি</text>
+    <text x="200" y="730" text-anchor="middle">📦 পণ্য</text>
+    <text x="280" y="730" text-anchor="middle">👥 কাস্টমার</text>
+    <text x="360" y="730" text-anchor="middle">📊 সেলস</text>
+  </g>
+
+  <!-- কলআউট -->
+  <rect x="12" y="548" width="376" height="60" rx="9" fill="#fff4ea" stroke="#ff7000" stroke-width="1.5"/>
+  <text x="200" y="572" text-anchor="middle" font-size="12.5" fill="#e05e00" font-weight="700">↑ মোবাইলে: হেডারের নিচে দ্রুত-এন্ট্রি স্ট্রিপ</text>
+  <text x="200" y="594" text-anchor="middle" font-size="11" fill="#64748b">বাঁ দিকে স্ক্রল করে সব বাটন (নতুন কর্মচারী, সেলসম্যান...)</text>
+
+  <text x="200" y="640" text-anchor="middle" font-size="12" fill="#64748b">মোবাইল ভিউ</text>
+</svg>
