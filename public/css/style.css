@@ -75,7 +75,9 @@ body {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
   text-align: center;
 }
-.login-logo { width: 72px; height: 72px; margin-bottom: 12px; }
+.login-brand { margin-bottom: 10px; }
+.login-brand-name { font-size: 36px; font-weight: 800; color: var(--blue-800); letter-spacing: 1px; line-height: 1.1; }
+.login-brand-tech { font-size: 14px; font-weight: 700; color: var(--orange); letter-spacing: 5px; text-transform: uppercase; margin-top: 2px; }
 .login-card h1 { font-size: 26px; color: var(--blue-800); }
 .login-sub { color: var(--muted); margin: 6px 0 24px; font-size: 14px; }
 .login-card form { text-align: right; }
@@ -729,6 +731,20 @@ td.nowrap, th.nowrap { white-space: nowrap; }
     line-height: 1.45;
   }
   #print-area .rc-shop { text-align: center; font-size: 17px; font-weight: 800; letter-spacing: 0.3px; }
+.rc-logo {
+  display: inline-block;
+  min-width: 46px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #123a8f;
+  color: #ffb35c;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 1px;
+}
+.rc-barcoder { margin-top: 6px; }
+.rc-barcoder svg { width: 190px; height: auto; }
   #print-area .rc-center { text-align: center; }
   #print-area .rc-sub { font-size: 10.5px; color: #000; }
   #print-area .rc-hr { border-top: 1px dashed #000; margin: 4px 0; }

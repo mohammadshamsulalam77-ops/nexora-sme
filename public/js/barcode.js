@@ -69,4 +69,30 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h + textH) +
       '" viewBox="0 0 ' + w + ' ' + (h + textH) + '" shape-rendering="crispEdges">' + bars + txt + '</svg>';
   };
+
+  /* window.nexoraCode128Canvas('INV-000001', {height, module, quiet, color}) → canvas রিসিট প্রিন্টের জন্য */
+  window.nexoraCode128Canvas = function (text, opts) {
+    var o = Object.assign({ height: 46, module: 2, quiet: 10, color: '#111111' }, opts || {});
+    var vals = encodeB(text);
+    var mods = o.quiet * 2;
+    for (var k = 0; k < vals.length; k++) {
+      var pp = PAT[vals[k]];
+      for (var e = 0; e < pp.length; e++) mods += pp.charCodeAt(e) - 48;
+    }
+    var cv = document.createElement('canvas');
+    cv.width = mods * o.module;
+    cv.height = o.height;
+    var g = cv.getContext('2d');
+    g.fillStyle = o.color;
+    var x = o.quiet * o.module;
+    for (var v = 0; v < vals.length; v++) {
+      var pat = PAT[vals[v]];
+      for (var i2 = 0; i2 < pat.length; i2++) {
+        var wid = (pat.charCodeAt(i2) - 48) * o.module;
+        if (i2 % 2 === 0) g.fillRect(x, 0, wid, o.height);
+        x += wid;
+      }
+    }
+    return cv;
+  };
 })();

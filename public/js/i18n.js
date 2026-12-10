@@ -5,6 +5,7 @@
 const I18N = {
   bn: {
     brandNexora: 'নেক্সোরা',
+    brandTechnologies: 'টেকনোলজিস',
     brandSME: 'এসএমই',
     loginSubtitle: 'ছোট ব্যবসার বিক্রি, স্টক ও বাকি খাতা',
     username: 'ইউজারনেম',
@@ -124,7 +125,9 @@ const I18N = {
     'branchCredsToast': 'ব্রাঞ্চ লগইন সেভ হয়েছে',
     'liveBadge': '🔴 লাইভ — 15 সেকেন্ডে আপডেট হয়',
     'pharmaCompanyLabel': 'ওষুধ কোম্পানি',
+    'rcptPharmaNote': 'ছেড়া, পাতা কাটা বা ভাঙ্গা ওষুধ ফেরত হবে না — ফেরতযোগ্য ওষুধ ফেরতের সময় এই রিসিটটি সাথে আনবেন — ওষুধ বদল বা ফেরতের জন্য এই রিসিট সংরক্ষণ করুন',
     'pharmaCompanyNone': '— কোম্পানি নির্বাচন করুন —',
+    'rcptThanksFor': 'আমাদের বেছে নেওয়ার জন্য ধন্যবাদ — {shop}',
     'themeDark': 'ডার্ক থিমে যান',
     'barcodePrintTitle': 'বারকোড প্রিন্ট',
     'barcodeCopiesLabel': 'কপি সংখ্যা (সর্বোচ্চ 24)',
@@ -608,6 +611,7 @@ const I18N = {
 
   en: {
     brandNexora: 'NEXORA',
+    brandTechnologies: 'Technologies',
     brandSME: 'SME',
     loginSubtitle: 'Sales, stock & credit book for small businesses',
     username: 'Username',
@@ -727,7 +731,9 @@ const I18N = {
     'branchCredsToast': 'Branch login saved',
     'liveBadge': '🔴 Live — updates every 15s',
     'pharmaCompanyLabel': 'Medicine Company',
+    'rcptPharmaNote': 'Torn, opened or damaged medicines are not returnable — bring this receipt when returning eligible medicines — keep this receipt for medicine exchange or return',
     'pharmaCompanyNone': '— Select company —',
+    'rcptThanksFor': 'Thanks for choosing {shop}',
     'themeDark': 'Switch to dark theme',
     'barcodePrintTitle': 'Print barcode',
     'barcodeCopiesLabel': 'Number of copies (max 24)',

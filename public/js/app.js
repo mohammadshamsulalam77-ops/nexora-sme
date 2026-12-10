@@ -1199,6 +1199,31 @@ function fillCatalogDatalist() {
   dl.innerHTML = catalogItemsFor(catSel).map((n) => `<option value="${esc(n)}"></option>`).join('');
 }
 
+window.updatePharmaDatalist = (company) => {
+  if (!me || !me.shop || me.shop.category !== 'catPharmacy') return;
+  const dl = document.getElementById('product-catalog');
+  if (!dl) return;
+  const list = (company && window.NEXORA_PHARMA_MEDICINES && window.NEXORA_PHARMA_MEDICINES[company]) || [];
+  const items = list.length ? list : catalogItemsFor(catSel);
+  dl.innerHTML = items.map((n) => `<option value="${esc(n)}"></option>`).join('');
+};
+
+window.pharmaAutoCompany = (val) => {
+  if (!me || !me.shop || me.shop.category !== 'catPharmacy' || !val || val.trim().length < 2) return;
+  const sel = document.getElementById('product-company');
+  if (!sel || sel.value) return;
+  const v = val.trim().toLowerCase();
+  const M = window.NEXORA_PHARMA_MEDICINES || {};
+  const keys = Object.keys(M);
+  for (const c of keys) {
+    if (M[c].some((n) => n.toLowerCase() === v)) { sel.value = c; return; }
+  }
+  for (const c of keys) {
+    const hit = M[c].find((n) => n.toLowerCase().startsWith(v));
+    if (hit) { sel.value = c; return; }
+  }
+};
+
 window.updateCatalogDatalist = (val) => {
   catSel = val || 'general';
   fillCatalogDatalist();
@@ -1226,7 +1251,7 @@ async function renderProducts() {
         <h2>${esc(t('addProductTitle'))}</h2>
         <form id="product-form">
           <div class="form-grid">
-            <div><label>${esc(t('productName'))} *</label><input name="name" required list="product-catalog" placeholder="${esc(t('productNamePh'))}" /></div>
+            <div><label>${esc(t('productName'))} *</label><input name="name" required list="product-catalog" oninput="pharmaAutoCompany(this.value)" placeholder="${esc(t('productNamePh'))}" /></div>
             <div><label>${esc(t('prodCatLabel'))}</label><select name="category" id="product-catalog-cat" onchange="updateCatalogDatalist(this.value)">${catalogCatOptions()}</select></div>
             <div><label>${esc(t('productSizeLabel'))}</label><input name="size" placeholder="${esc(t('productSizePh'))}" /></div>
             <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end;">
@@ -1241,7 +1266,7 @@ async function renderProducts() {
             <div><label>${esc(t('lowStockThreshold'))}</label><input name="lowStock" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('lowStockThresholdPh'))}" /></div>
             <div><label>${esc(t('warrantyLabel'))}</label><input name="warrantyMonths" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('warrantyPh'))}" /></div>
             <div><label>${esc(t('thVendor'))}</label><select name="vendorId"><option value="">${esc(t('vendorNoneOption'))}</option>${vendorList.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div>
-            ${(me.shop && me.shop.category === 'catPharmacy') ? `<div><label>${esc(t('pharmaCompanyLabel'))}</label><select name="company"><option value="">${esc(t('pharmaCompanyNone'))}</option>${(window.NEXORA_PHARMA_COMPANIES || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>` : ''}
+            ${(me.shop && me.shop.category === 'catPharmacy') ? `<div><label>${esc(t('pharmaCompanyLabel'))}</label><select name="company" id="product-company" onchange="updatePharmaDatalist(this.value)"><option value="">${esc(t('pharmaCompanyNone'))}</option>${(window.NEXORA_PHARMA_COMPANIES || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>` : ''}
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>
@@ -2924,9 +2949,24 @@ function parseReceiptCode(code) {
   return null;
 }
 
+window.resolveReceiptScan = async (code) => {
+  let id = parseReceiptCode(code);
+  if (id) return id;
+  const s = String(code || '').trim();
+  const m = s.match(/^(?:INV[- ]?)?(\d{3,})$/i);
+  if (m) {
+    try {
+      const no = 'INV-' + m[1].padStart(6, '0');
+      const r = await api('/api/sales/by-receipt/' + encodeURIComponent(no));
+      if (r && r.sale) return r.sale.id;
+    } catch (e) { /* পাওয়া যায়নি */ }
+  }
+  return null;
+};
+
 window.scanReceiptQr = () => {
   const handle = async (code) => {
-    const id = parseReceiptCode(code);
+    const id = await resolveReceiptScan(code);
     if (!id) {
       toast(t('scanNotReceipt'), true);
       return;

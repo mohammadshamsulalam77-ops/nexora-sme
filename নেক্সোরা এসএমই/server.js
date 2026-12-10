@@ -1119,6 +1119,7 @@ route('POST', '/api/sales', async (req, res) => {
       qty,
       price,
       cost: product.buyPrice,
+      company: product.company || null,
       imei: String(item.imei || '').trim() || null,
       warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 0
     });
@@ -1254,6 +1255,20 @@ route('GET', '/api/sales', async (req, res) => {
     )
     .sort((a, b) => b.createdAt - a.createdAt);
   send(res, 200, { sales });
+});
+
+route('GET', '/api/sales/by-receipt/:no', async (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user || !checkShopActive(user, res)) return;
+  const no = String(req.params.no || '').trim();
+  const sale = db.sales.find(
+    (s) =>
+      s.receiptNo === no &&
+      s.shopId === user.shopId &&
+      (isBranchUser(user) ? s.branchId === user.branchId : true)
+  );
+  if (!sale) return send(res, 404, { error: 'NOT_FOUND' });
+  send(res, 200, { sale });
 });
 
 route('GET', '/api/sales/:id', async (req, res) => {

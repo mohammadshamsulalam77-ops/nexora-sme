@@ -14,6 +14,34 @@ function receiptShop() {
   return (typeof me !== 'undefined' && me && me.shop) ? me.shop : {};
 }
 
+function receiptIsPharmacy() {
+  const s = receiptShop();
+  return !!(s && s.category === 'catPharmacy');
+}
+
+function receiptLogoCanvas(W) {
+  const shop = receiptShop();
+  const txt = (typeof shopInitials === 'function' && shop.name) ? String(shopInitials(shop.name) || '') : '';
+  if (!txt) return null;
+  const size = Math.max(40, Math.round(W * 0.17));
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#123a8f';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#ffb35c';
+  g.font = '700 ' + Math.round(size / (txt.length > 2 ? 3.4 : 2.6)) + "px 'Poppins','Hind Siliguri',sans-serif";
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(txt, size / 2, size / 2 + Math.round(size * 0.04));
+  return cv;
+}
+
+function receiptBarcodeNo(sale) {
+  return String((sale && sale.receiptNo) || (sale && sale.id) || 'NEXORA').trim();
+}
+
 function receiptMoney(v) {
   return typeof taka === 'function' ? taka(v) : '৳' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
@@ -78,8 +106,11 @@ function drawReceiptCanvas(sale, W, qrImg) {
     add(Array(Math.min(n, 48)).fill('-').join(' '), fSmall, { gap: gap || 0 });
   };
 
+  const logoCv = receiptLogoCanvas(W);
+  if (logoCv) lines.push({ t: '', size: fSmall, align: 'c', bold: false, gap: 2, two: null, img: logoCv, imgH: logoCv.height });
   String(shop.name || '').split(/\n/).forEach((n) => add(n, fBig, { align: 'c', bold: true }));
   if (shop.phone) add('☎ ' + shop.phone, fSmall, { align: 'c', gap: 2 });
+  if (shop.address) add(shop.address, fSmall, { align: 'c', gap: 2 });
   dash();
   addTwo(
     (typeof t === 'function' ? t('rcptNo') : 'Receipt') + ': ' + (sale.receiptNo || String(sale.id || '').slice(0, 8).toUpperCase()),
@@ -97,6 +128,9 @@ function drawReceiptCanvas(sale, W, qrImg) {
       if (i === 0) addTwo(ln, right, fBody, { bold: true });
       else add(ln, fBody);
     });
+    if (it.company) {
+      add('   💊 ' + it.company, fSmall, { gap: 1 });
+    }
     add('   ' + (typeof fmt === 'function' ? fmt(it.qty) : it.qty) + ' × ' + receiptMoney(it.price), fSmall, { gap: 2 });
     if (it.imei) {
       add('   ' + (typeof t === 'function' ? t('rcptImei') : 'IMEI') + ': ' + it.imei, fSmall, { gap: 1 });
@@ -154,8 +188,21 @@ function drawReceiptCanvas(sale, W, qrImg) {
     lines.push({ t: '', size: fSmall, align: 'c', bold: false, gap: 2, two: null, img: qrImg, imgH: Math.round(W * 0.3) });
   }
   dash(6);
-  add(typeof t === 'function' ? t('rcptThanks') : 'Thank you!', fBody, { align: 'c', gap: 4 });
-  add('Powered by Nexora SME', fSmall, { align: 'c' });
+  if (receiptIsPharmacy()) {
+    add(typeof t === 'function' ? t('rcptPharmaNote') : '', fSmall, { align: 'c', gap: 2 });
+    dash();
+  }
+  const bcCv = typeof window.nexoraCode128Canvas === 'function'
+    ? window.nexoraCode128Canvas(receiptBarcodeNo(sale), { module: 2, height: Math.round(W * 0.12), quiet: 6, color: '#111111' })
+    : null;
+  if (bcCv) lines.push({ t: '', size: fSmall, align: 'c', bold: false, gap: 2, two: null, img: bcCv, imgH: bcCv.height });
+  const shopName1 = String(shop.name || '').split('\n')[0].trim();
+  add(
+    typeof t === 'function' ? t('rcptThanksFor', { shop: shopName1 }) : 'Thanks for choosing ' + shopName1,
+    fBody,
+    { align: 'c', gap: 3 }
+  );
+  add('Powered by Nexora Technologies ☎ 01711458289', fSmall, { align: 'c' });
 
   let y = pad;
   for (const ln of lines) {
@@ -256,6 +303,7 @@ function printReceiptBrowser(sale, qrData) {
   const shop = receiptShop();
   const rows = (sale.items || []).map((it) => {
     const sub = `${fmt(it.qty)} × ${receiptMoney(it.price)}`
+      + (it.company ? `<br />💊 ${esc(it.company)}` : '')
       + (it.imei ? `<br />IMEI: ${esc(it.imei)}` : '')
       + (it.warrantyMonths > 0
         ? `<br />🛡️ ${esc(t('warrantyBadge', { n: fmt(it.warrantyMonths) }))}${it.warrantyEnd ? ' · ' + esc(dfull(it.warrantyEnd)) : ''}`
@@ -264,6 +312,11 @@ function printReceiptBrowser(sale, qrData) {
   }).join('');
   const totalQty = (sale.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
   const itemsCount = t('rcptItemsCount', { n: fmt(sale.items.length), q: fmt(totalQty) });
+  const rcLogoTxt = (typeof shopInitials === 'function' && shop.name) ? String(shopInitials(shop.name) || '') : '';
+  const receiptLogoDiv = rcLogoTxt ? '<div class="rc-logo">' + esc(rcLogoTxt) + '</div>' : '';
+  const rcBarcodeSvg = typeof window.nexoraCode128Svg === 'function'
+    ? window.nexoraCode128Svg(receiptBarcodeNo(sale), { module: 2, height: 40, quiet: 6, showText: false })
+    : '';
   const payLabel = sale.type === 'due'
     ? t('rcptDue')
     : (sale.paymentMethod && sale.paymentMethod !== 'cash'
@@ -271,8 +324,10 @@ function printReceiptBrowser(sale, qrData) {
       : t('rcptCash'));
   const el = document.getElementById('print-area') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'print-area' }));
   el.innerHTML = `
+    ${receiptLogoDiv}
     <div class="rc-shop">${esc(String(shop.name || '').replace(/\n/g, ' '))}</div>
     ${shop.phone ? '<div class="rc-center rc-sub">☎ ' + esc(shop.phone) + '</div>' : ''}
+    ${shop.address ? '<div class="rc-center rc-sub">' + esc(shop.address) + '</div>' : ''}
     <div class="rc-hr"></div>
     <div class="rc-meta"><span>${esc(t('rcptNo'))}: ${esc(sale.receiptNo || (sale.id || '').slice(0, 8).toUpperCase())}</span><span>${esc(dfull(sale.createdAt))} ${esc(receiptTime(sale.createdAt))}</span></div>
     <div class="rc-hr"></div>
@@ -287,8 +342,10 @@ function printReceiptBrowser(sale, qrData) {
     ${sale.sellerName ? '<div class="rc-sub">' + esc(t('rcptSeller')) + ': ' + esc(sale.sellerName) + '</div>' : ''}
     ${qrData ? '<div class="rc-center"><img src="' + qrData + '" alt="QR" style="width:92px;height:92px" /></div>' : ''}
     <div class="rc-hr"></div>
-    <div class="rc-center">${esc(t('rcptThanks'))}</div>
-    <div class="rc-center rc-sub">Powered by Nexora SME</div>`;
+    ${receiptIsPharmacy() ? '<div class="rc-center rc-sub">' + esc(t('rcptPharmaNote')) + '</div><div class="rc-hr"></div>' : ''}
+    ${rcBarcodeSvg ? '<div class="rc-center rc-barcoder">' + rcBarcodeSvg + '</div>' : ''}
+    <div class="rc-center">${esc(t('rcptThanksFor', { shop: String(shop.name || '').split('\n')[0].trim() }))}</div>
+    <div class="rc-center rc-sub">Powered by Nexora Technologies ☎ 01711458289</div>`;
   document.body.classList.add('printing');
   window.print();
   setTimeout(() => {
