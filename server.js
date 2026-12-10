@@ -861,6 +861,7 @@ route('POST', '/api/products', async (req, res) => {
     packSize,
     category: String(body.category || '').trim(),
     size: String(body.size || '').trim(),
+    company: String(body.company || '').trim().slice(0, 80),
     lowStock,
     warrantyMonths,
     vendorId: vendor ? vendor.id : null,
@@ -894,6 +895,7 @@ route('POST', '/api/products/:id', async (req, res) => {
   }
   if (body.category !== undefined) product.category = String(body.category).trim();
   if (body.size !== undefined) product.size = String(body.size).trim();
+  if (body.company !== undefined) product.company = String(body.company).trim().slice(0, 80);
   if (body.lowStock !== undefined) {
     product.lowStock = Math.max(0, Math.floor(Number(body.lowStock) || 0));
   }

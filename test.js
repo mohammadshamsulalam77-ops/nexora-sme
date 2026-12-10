@@ -651,7 +651,7 @@ async function run() {
     assert(appTxt.includes('renderSidebar') && appTxt.includes('sbNewPurchase') && appTxt.includes('openBarcodePick'), 'সাইডবার ও বারকোড-পিক কোডে আছে (app)');
     assert(i18nFull.includes('sbNewSale') && i18nFull.includes('sidebarTitle') && i18nFull.includes('barcodePrintTitle'), 'সাইডবার/বারকোড ভাষা কী আছে (i18n)');
     const idxSrc = await (await fetch(BASE + '/')).text();
-    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=31') && idxSrc.includes('topbar-barcode') && idxSrc.includes('topbar-top') && idxSrc.includes('topbar-controls'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
+    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=32') && idxSrc.includes('topbar-barcode') && idxSrc.includes('topbar-top') && idxSrc.includes('topbar-controls'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
 
     // বারকোড: দোকানের নিজস্ব অক্ষর (NX বাদ) + হেডার বাটন (স্ট্যাটিক)
     assert(appTxt.includes('shopInitials') && appTxt.includes('BN_INITIAL_MAP') && !appTxt.includes("'NX' + String(Date.now())"), 'অটো-বারকোড দোকানের নিজস্ব অক্ষর দিয়ে তৈরি হয় (app)');
@@ -913,6 +913,22 @@ async function run() {
     assert(appTxt.includes('branchCreds') && appTxt.includes('dashTimer'), 'ব্রাঞ্চ UI ও লাইভ রিফ্রেশ কোডে আছে (app)');
     assert(cssSrc.includes('flex-wrap: nowrap') && cssSrc.includes('.topnav::-webkit-scrollbar'), 'হেডার নেভ এক লাইনে CSS আছে');
     assert(i18nFull.includes('branchCredsTitle') && i18nFull.includes('liveBadge'), 'ব্রাঞ্চ/লাইভ ভাষা কী আছে (i18n)');
+
+    // ফার্মেসি: ওষুধ ক্যাটালগ ও কোম্পানী
+    token = superToken;
+    r = await api('POST', '/api/products', { name: 'Napa 500mg', sellPrice: 12, buyPrice: 10, stock: 100, company: 'Square Pharmaceuticals' });
+    assert(r.status === 200 && r.data.product.company === 'Square Pharmaceuticals', 'প্রোডাক্টে ওষুধ কোম্পানি জমা হয়');
+    const napaId = r.data.product.id;
+    r = await api('POST', '/api/products/' + napaId, { company: 'Incepta Pharmaceuticals' });
+    assert(r.status === 200, 'ওষুধ কোম্পানি পরিবর্তন হয়');
+    r = await api('GET', '/api/products');
+    assert(r.data.products.find((p) => p.id === napaId).company === 'Incepta Pharmaceuticals', 'পরিবর্তিত কোম্পানি প্রোডাক্ট লিস্টে থাকে');
+    // ফার্মেসি: স্ট্যাটিক মার্কার
+    assert(catSrc.includes('NEXORA_PHARMA_COMPANIES') && catSrc.includes('Square Pharmaceuticals') && catSrc.includes('Incepta Pharmaceuticals'), '50 ওষুধ কোম্পানী তালিকা কোডে আছে');
+    assert(catSrc.includes('pharmacy:') && catSrc.includes('Napa 500mg') && catSrc.includes('ORS Saline (Packet)'), 'ওষুধের কমন পণ্যের তালিকা কোডে আছে');
+    assert(serverSrc.includes('body.company'), 'সার্ভারে কোম্পানী ফিল্ড কোডে আছে');
+    assert(appTxt.includes('pharmaCompanyLabel') && appTxt.includes('NEXORA_PHARMA_COMPANIES') && appTxt.includes('catPharmacy'), 'ফার্মেসি ফর্ম/ক্যাটালগ কোডে আছে (app)');
+    assert(i18nFull.includes('pharmaCompanyLabel') && i18nFull.includes('pharmaCompanyNone'), 'ফার্মেসি ভাষা কী আছে (i18n)');
 
     console.log('\nসব টেস্ট শেষ।');
   } finally {

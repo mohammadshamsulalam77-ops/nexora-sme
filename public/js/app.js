@@ -1176,7 +1176,7 @@ async function submitSale() {
 /* কমন পণ্যের ড্রপডাউন (দোকানের ধরন অনুযায়ী) — সাজেশন + ফ্রি টাইপিং */
 let catSel = 'general';
 let catSelInit = false;
-const SHOP_CAT_TO_CATALOG = { catGrocery: 'grocery', catTeaStall: 'tea', catMobile: 'mobile', catClothing: 'cloth' };
+const SHOP_CAT_TO_CATALOG = { catGrocery: 'grocery', catTeaStall: 'tea', catMobile: 'mobile', catClothing: 'cloth', catPharmacy: 'pharmacy' };
 
 function catalogItemsFor(cat) {
   const c = window.NEXORA_CATALOG || {};
@@ -1184,7 +1184,7 @@ function catalogItemsFor(cat) {
 }
 
 function catalogCatOptions() {
-  return ['general', 'tea', 'grocery', 'mobile', 'cloth']
+  return ['general', 'tea', 'grocery', 'mobile', 'cloth', 'pharmacy']
     .map((k) => `<option value="${k}"${k === catSel ? ' selected' : ''}>${esc(t('cat' + k[0].toUpperCase() + k.slice(1)))}</option>`)
     .join('');
 }
@@ -1241,6 +1241,7 @@ async function renderProducts() {
             <div><label>${esc(t('lowStockThreshold'))}</label><input name="lowStock" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('lowStockThresholdPh'))}" /></div>
             <div><label>${esc(t('warrantyLabel'))}</label><input name="warrantyMonths" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('warrantyPh'))}" /></div>
             <div><label>${esc(t('thVendor'))}</label><select name="vendorId"><option value="">${esc(t('vendorNoneOption'))}</option>${vendorList.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div>
+            ${(me.shop && me.shop.category === 'catPharmacy') ? `<div><label>${esc(t('pharmaCompanyLabel'))}</label><select name="company"><option value="">${esc(t('pharmaCompanyNone'))}</option>${(window.NEXORA_PHARMA_COMPANIES || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>` : ''}
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>
@@ -1305,7 +1306,7 @@ function renderProductTable() {
         <tbody>
           ${list.map((p) => `
             <tr>
-              <td><strong>${esc(p.name)}</strong>${p.category ? ` <span class="badge badge-purple">${esc(t('cat' + p.category[0].toUpperCase() + p.category.slice(1)) || p.category)}</span>` : ''}${p.size ? ` <small style="color:var(--muted)">📏 ${esc(p.size)}</small>` : ''}${p.packSize > 1 ? ` <small style="color:var(--muted)">🧶 1 × ${fmt(p.packSize)}</small>` : ''}${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}${p.vendorName ? `<br /><small style="color:var(--muted)">🚚 ${esc(p.vendorName)}</small>` : ''}</td>
+              <td><strong>${esc(p.name)}</strong>${p.category ? ` <span class="badge badge-purple">${esc(t('cat' + p.category[0].toUpperCase() + p.category.slice(1)) || p.category)}</span>` : ''}${p.size ? ` <small style="color:var(--muted)">📏 ${esc(p.size)}</small>` : ''}${p.packSize > 1 ? ` <small style="color:var(--muted)">🧶 1 × ${fmt(p.packSize)}</small>` : ''}${p.warrantyMonths > 0 ? `<br /><small style="color:#6d28d9">🛡️ ${esc(t('warrantyBadge', { n: fmt(p.warrantyMonths) }))}</small>` : ''}${p.vendorName ? `<br /><small style="color:var(--muted)">🚚 ${esc(p.vendorName)}</small>` : ''}${p.company ? `<br /><small style="color:var(--muted)">💊 ${esc(p.company)}</small>` : ''}</td>
               <td dir="ltr">${esc(p.barcode || '—')}</td>
               <td class="ta-r">${taka(p.buyPrice)}</td>
               <td class="ta-r">${taka(p.sellPrice)}</td>
