@@ -1202,10 +1202,31 @@ function fillCatalogDatalist() {
 window.updatePharmaDatalist = (company) => {
   if (!me || !me.shop || me.shop.category !== 'catPharmacy') return;
   const dl = document.getElementById('product-catalog');
-  if (!dl) return;
-  const list = (company && window.NEXORA_PHARMA_MEDICINES && window.NEXORA_PHARMA_MEDICINES[company]) || [];
-  const items = list.length ? list : catalogItemsFor(catSel);
-  dl.innerHTML = items.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  if (dl) {
+    const list = (company && window.NEXORA_PHARMA_MEDICINES && window.NEXORA_PHARMA_MEDICINES[company]) || [];
+    const items = list.length ? list : catalogItemsFor(catSel);
+    dl.innerHTML = items.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  }
+  const wrap = document.getElementById('pharma-med-wrap');
+  const medSel = document.getElementById('pharma-med-list');
+  if (!wrap || !medSel) return;
+  const mlist = (company && window.NEXORA_PHARMA_MEDICINES && window.NEXORA_PHARMA_MEDICINES[company]) || [];
+  if (!mlist.length) {
+    wrap.style.display = 'none';
+    medSel.innerHTML = `<option value="">${esc(t('pharmaMedPick'))}</option>`;
+    return;
+  }
+  medSel.innerHTML = `<option value="">${esc(t('pharmaMedPick'))}</option>` +
+    mlist.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  wrap.style.display = '';
+};
+
+window.pickPharmaMed = (name) => {
+  if (!name) return;
+  const inp = document.querySelector('#product-form input[name="name"]');
+  if (!inp) return;
+  inp.value = name;
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
 window.pharmaAutoCompany = (val) => {
@@ -1266,7 +1287,7 @@ async function renderProducts() {
             <div><label>${esc(t('lowStockThreshold'))}</label><input name="lowStock" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('lowStockThresholdPh'))}" /></div>
             <div><label>${esc(t('warrantyLabel'))}</label><input name="warrantyMonths" type="number" min="0" step="1" dir="ltr" placeholder="${esc(t('warrantyPh'))}" /></div>
             <div><label>${esc(t('thVendor'))}</label><select name="vendorId"><option value="">${esc(t('vendorNoneOption'))}</option>${vendorList.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div>
-            ${(me.shop && me.shop.category === 'catPharmacy') ? `<div><label>${esc(t('pharmaCompanyLabel'))}</label><select name="company" id="product-company" onchange="updatePharmaDatalist(this.value)"><option value="">${esc(t('pharmaCompanyNone'))}</option>${(window.NEXORA_PHARMA_COMPANIES || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>` : ''}
+            ${(me.shop && me.shop.category === 'catPharmacy') ? `<div><label>${esc(t('pharmaCompanyLabel'))}</label><select name="company" id="product-company" onchange="updatePharmaDatalist(this.value)"><option value="">${esc(t('pharmaCompanyNone'))}</option>${(window.NEXORA_PHARMA_COMPANIES || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div id="pharma-med-wrap" style="display:none"><label>${esc(t('pharmaMedListLabel'))}</label><select id="pharma-med-list" onchange="pickPharmaMed(this.value)"><option value="">${esc(t('pharmaMedPick'))}</option></select></div>` : ''}
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${esc(t('addProductBtn'))}</button></div>
         </form>

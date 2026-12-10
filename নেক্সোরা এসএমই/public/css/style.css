@@ -866,9 +866,9 @@ html.light .topbar {
 }
 html.light .topbar-title { color: var(--blue-800); }
 html.light .topbar-shop { color: var(--orange-dark); text-shadow: none; }
-html.light .topnav button { color: var(--blue-800); }
+html.light .topnav button { background: var(--blue-800); color: #fff; }
 html.light .topnav button.active { background: var(--orange); color: #fff; }
-html.light .topnav button:hover:not(.active) { background: rgba(10, 36, 97, 0.08); color: var(--blue-900); }
+html.light .topnav button:hover:not(.active) { background: var(--blue-700); color: #fff; }
 html.light .topbar-user { color: var(--blue-800); }
 html.light .topbar-user .btn-ghost { color: var(--blue-800); border-color: var(--border); }
 html.light .topbar-user .btn-ghost:hover { background: rgba(10, 36, 97, 0.08); }
@@ -896,8 +896,8 @@ html.light .sidebar button.active {
   }
   html.light .topbar-title { color: var(--muted); }
   html.light .topbar-shop { color: #d96a00; text-shadow: none; }
-  html.light .topnav { background: rgba(10, 36, 97, 0.06); }
-  html.light .topnav button { color: var(--blue-800); }
+  html.light .topnav { background: transparent; }
+  html.light .topnav button { background: var(--blue-800); color: #fff; }
   html.light .topnav button.active { background: var(--orange); color: #fff; }
   html.light .footer { color: var(--muted); }
   html.light .footer a { color: var(--orange-dark); }
