@@ -3234,5 +3234,33 @@ $('#login-form').addEventListener('submit', async (e) => {
 
 $('#logout-btn').addEventListener('click', logout);
 
+/* ---------------- পাসওয়ার্ড চোখ-আইকন (সব পাসওয়ার্ড ফিল্ডে স্বয়ংক্রিয়) ---------------- */
+function pwEnhance() {
+  document.querySelectorAll('input[type="password"]').forEach((inp) => {
+    if (inp.dataset.pwEye) return;
+    inp.dataset.pwEye = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(inp);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pw-eye';
+    btn.setAttribute('aria-label', 'show / hide password');
+    btn.tabIndex = -1;
+    btn.textContent = '\uD83D\uDC41\uFE0F'; // 👁️ = এখন ডট (চাপ দিলে দেখা যাবে)
+    btn.onclick = () => {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? '\uD83D\uDE48' : '\uD83D\uDC41\uFE0F';
+    };
+    wrap.appendChild(btn);
+  });
+}
+window.pwEnhance = pwEnhance;
+const pwObserver = new MutationObserver(() => pwEnhance());
+
+pwEnhance();
+pwObserver.observe(document.body, { childList: true, subtree: true });
 applyTheme();
 checkSession();

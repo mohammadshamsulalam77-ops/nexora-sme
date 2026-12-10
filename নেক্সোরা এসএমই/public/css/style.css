@@ -939,3 +939,27 @@ html.light .sidebar button.active {
   .topbar-controls { gap: 8px; }
   .topbar-controls .topbar-user { margin-left: 0; }
 }
+
+/* ---------- পাসওয়ার্ড চোখ-আইকন ---------- */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { width: 100%; padding-right: 40px; }
+.pw-eye {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 17px;
+  line-height: 1;
+  padding: 4px;
+  color: var(--muted);
+}
+.pw-eye:hover { color: var(--blue-700); }
+
+/* ---------- টেক্সট লোগো (NEXORA TECHNOLOGIES) ---------- */
+.topbar-mark { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; }
+.tm-nexora { font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 17px; color: #fff; letter-spacing: 2px; }
+.tm-tech { font-family: 'Poppins', sans-serif; font-weight: 700; font-size: 8.5px; color: var(--orange); letter-spacing: 4px; text-transform: uppercase; }
+html.light .tm-nexora { color: var(--blue-800); }
