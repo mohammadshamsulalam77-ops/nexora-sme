@@ -1322,6 +1322,15 @@ async function renderProducts() {
       if (packSize > 1 && body.stock) {
         body.stock = (Number(body.stock) || 0) * packSize;
       }
+      const pBuy = Number(body.buyPrice) || 0;
+      const pSell = Number(body.sellPrice) || 0;
+      if (pBuy > 0 && pSell > 0 && pSell < pBuy) {
+        toast(t('err.SELL_LT_BUY'), true);
+        return;
+      }
+      if (pBuy > 0 && pSell > 0 && pSell === pBuy) {
+        toast(t('sellEqBuyWarn'), true);
+      }
       try {
         await api('/api/products', { method: 'POST', body });
         toast(t('productAddedToast'));
@@ -2686,6 +2695,17 @@ window.openPurchase = async (vendorId) => {
     if (!items.length) {
       toast(t('purchaseNoItemsToast'), true);
       return;
+    }
+    for (const pit of items) {
+      if (pit.sellPrice !== undefined && pit.buyPrice > 0 && pit.sellPrice > 0) {
+        if (pit.sellPrice < pit.buyPrice) {
+          toast(t('err.SELL_LT_BUY'), true);
+          return;
+        }
+        if (pit.sellPrice === pit.buyPrice) {
+          toast(t('sellEqBuyWarn'), true);
+        }
+      }
     }
     try {
       await api('/api/purchases', {

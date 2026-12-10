@@ -50,27 +50,6 @@ function receiptTime(ts) {
   return new Date(ts).toLocaleTimeString((typeof LANG !== 'undefined' && LANG === 'bn') ? 'bn-BD' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
-function receiptQrUrl(sale) {
-  return window.location.origin + '/?rcpt=' + (sale.id || '');
-}
-
-function loadReceiptQr(sale) {
-  return new Promise((resolve) => {
-    if (typeof window.qrcode !== 'function' || !sale || !sale.id) return resolve(null);
-    try {
-      const qr = window.qrcode(0, 'M');
-      qr.addData(receiptQrUrl(sale));
-      qr.make();
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = qr.createDataURL(4, 0);
-    } catch (err) {
-      resolve(null);
-    }
-  });
-}
-
 function wrapRcpt(ctx, text, maxW) {
   const words = String(text || '').split(/\s+/).filter(Boolean);
   const lines = [];
@@ -84,7 +63,7 @@ function wrapRcpt(ctx, text, maxW) {
   return lines.length ? lines : [''];
 }
 
-function drawReceiptCanvas(sale, W, qrImg) {
+function drawReceiptCanvas(sale, W) {
   const shop = receiptShop();
   const c = document.createElement('canvas');
   const ctx0 = c.getContext('2d');
@@ -118,6 +97,16 @@ function drawReceiptCanvas(sale, W, qrImg) {
     fSmall
   );
   dash();
+  if (sale.customerName) add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 1 });
+  if (sale.membership) add((typeof t === 'function' ? t('rcptMembership') : 'Membership') + ': ' + sale.membership, fSmall, { gap: 1 });
+  if (sale.sellerName) add((typeof t === 'function' ? t('rcptSeller') : 'Sales person') + ': ' + sale.sellerName, fSmall, { gap: 2 });
+
+  addTwo(
+    typeof t === 'function' ? t('thName') : 'Item',
+    typeof t === 'function' ? t('thTotal') : 'Total',
+    fSmall,
+    { bold: true }
+  );
 
   for (const it of (sale.items || [])) {
     ctx0.font = font(fBody, true);
@@ -171,25 +160,11 @@ function drawReceiptCanvas(sale, W, qrImg) {
       : (typeof t === 'function' ? t('rcptCash') : 'Cash');
     addTwo(label, receiptMoney(sale.total), fBody, { bold: true });
   }
-  if (sale.customerName && sale.type === 'cash') {
-    add((typeof t === 'function' ? t('rcptCustomer') : 'Customer') + ': ' + sale.customerName, fBody, { gap: 2 });
-  }
-  if (sale.membership) {
-    add(
-      (typeof t === 'function' ? t('rcptMembership') : 'Membership') + ': ' + sale.membership,
-      fSmall,
-      { align: 'c', gap: 2 }
-    );
-  }
-  if (sale.sellerName) {
-    add((typeof t === 'function' ? t('rcptSeller') : 'Sales person') + ': ' + sale.sellerName, fSmall, { gap: 1 });
-  }
-  if (qrImg) {
-    lines.push({ t: '', size: fSmall, align: 'c', bold: false, gap: 2, two: null, img: qrImg, imgH: Math.round(W * 0.3) });
-  }
   dash(6);
   if (receiptIsPharmacy()) {
-    add(typeof t === 'function' ? t('rcptPharmaNote') : '', fSmall, { align: 'c', gap: 2 });
+    add(typeof t === 'function' ? t('rcptPharmaNote1') : '', fSmall, { align: 'c', gap: 1 });
+    add(typeof t === 'function' ? t('rcptPharmaNote2') : '', fSmall, { align: 'c', gap: 1 });
+    add(typeof t === 'function' ? t('rcptPharmaNote3') : '', fSmall, { align: 'c', gap: 2 });
     dash();
   }
   const bcCv = typeof window.nexoraCode128Canvas === 'function'
@@ -299,7 +274,7 @@ window.printReceiptBt = async (canvas) => {
   }
 };
 
-function printReceiptBrowser(sale, qrData) {
+function printReceiptBrowser(sale) {
   const shop = receiptShop();
   const rows = (sale.items || []).map((it) => {
     const sub = `${fmt(it.qty)} × ${receiptMoney(it.price)}`
@@ -330,19 +305,18 @@ function printReceiptBrowser(sale, qrData) {
     ${shop.address ? '<div class="rc-center rc-sub">' + esc(shop.address) + '</div>' : ''}
     <div class="rc-hr"></div>
     <div class="rc-meta"><span>${esc(t('rcptNo'))}: ${esc(sale.receiptNo || (sale.id || '').slice(0, 8).toUpperCase())}</span><span>${esc(dfull(sale.createdAt))} ${esc(receiptTime(sale.createdAt))}</span></div>
+    ${sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
+    ${sale.membership ? '<div class="rc-sub" dir="ltr">' + esc(t('rcptMembership')) + ': ' + esc(sale.membership) + '</div>' : ''}
+    ${sale.sellerName ? '<div class="rc-sub">' + esc(t('rcptSeller')) + ': ' + esc(sale.sellerName) + '</div>' : ''}
     <div class="rc-hr"></div>
-    <table class="rc-items">${rows}</table>
+    <table class="rc-items"><thead><tr><th style="text-align:left;font-size:10.5px">${esc(t('thName'))}</th><th style="text-align:right;font-size:10.5px">${esc(t('thTotal'))}</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="rc-center rc-sub">${esc(itemsCount)}</div>
     <div class="rc-hr"></div>
     <div class="rc-total"><span>${esc(t('rcptTotal'))}</span><span>${receiptMoney(sale.total)}</span></div>
     <div class="rc-hr"></div>
     <div class="rc-pay"><span>${esc(payLabel)}</span><span>${receiptMoney(sale.total)}</span></div>
-    ${sale.customerName ? '<div class="rc-sub">' + esc(t('rcptCustomer')) + ': ' + esc(sale.customerName) + '</div>' : ''}
-    ${sale.membership ? '<div class="rc-sub" dir="ltr">' + esc(t('rcptMembership')) + ': ' + esc(sale.membership) + '</div>' : ''}
-    ${sale.sellerName ? '<div class="rc-sub">' + esc(t('rcptSeller')) + ': ' + esc(sale.sellerName) + '</div>' : ''}
-    ${qrData ? '<div class="rc-center"><img src="' + qrData + '" alt="QR" style="width:92px;height:92px" /></div>' : ''}
     <div class="rc-hr"></div>
-    ${receiptIsPharmacy() ? '<div class="rc-center rc-sub">' + esc(t('rcptPharmaNote')) + '</div><div class="rc-hr"></div>' : ''}
+    ${receiptIsPharmacy() ? '<div class="rc-center rc-sub">' + esc(t('rcptPharmaNote1')) + '</div><div class="rc-center rc-sub">' + esc(t('rcptPharmaNote2')) + '</div><div class="rc-center rc-sub">' + esc(t('rcptPharmaNote3')) + '</div><div class="rc-hr"></div>' : ''}
     ${rcBarcodeSvg ? '<div class="rc-center rc-barcoder">' + rcBarcodeSvg + '</div>' : ''}
     <div class="rc-center">${esc(t('rcptThanksFor', { shop: String(shop.name || '').split('\n')[0].trim() }))}</div>
     <div class="rc-center rc-sub">Powered by Nexora Technologies ☎ 01711458289</div>`;
@@ -357,7 +331,6 @@ function printReceiptBrowser(sale, qrData) {
 window.printReceipt = async (sale) => {
   if (!sale) return;
   await (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve());
-  const qrImg = await loadReceiptQr(sale);
   let dots = Number(localStorage.getItem('nexora_receipt_w')) || 384;
   openModal(`
     <h3>${esc(t('receiptTitle'))}</h3>
@@ -378,7 +351,7 @@ window.printReceipt = async (sale) => {
   const draw = () => {
     dots = Number($('#rcpt-width').value) || 384;
     localStorage.setItem('nexora_receipt_w', String(dots));
-    const src = drawReceiptCanvas(sale, dots, qrImg);
+    const src = drawReceiptCanvas(sale, dots);
     const el = $('#rcpt-canvas');
     el.width = src.width;
     el.height = src.height;
@@ -387,7 +360,7 @@ window.printReceipt = async (sale) => {
   draw();
   $('#rcpt-width').addEventListener('change', draw);
   $('#rcpt-close-btn').addEventListener('click', closeModal);
-  $('#rcpt-browser-btn').addEventListener('click', () => printReceiptBrowser(sale, qrImg ? qrImg.src : null));
+  $('#rcpt-browser-btn').addEventListener('click', () => printReceiptBrowser(sale));
   $('#rcpt-bt-btn').addEventListener('click', async () => {
     const status = $('#rcpt-status');
     status.textContent = t('btConnecting');
