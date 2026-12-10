@@ -5,6 +5,7 @@
 const I18N = {
   bn: {
     brandNexora: 'নেক্সোরা',
+    brandTechnologies: 'টেকনোলজিস',
     brandSME: 'এসএমই',
     loginSubtitle: 'ছোট ব্যবসার বিক্রি, স্টক ও বাকি খাতা',
     username: 'ইউজারনেম',
@@ -608,6 +609,7 @@ const I18N = {
 
   en: {
     brandNexora: 'NEXORA',
+    brandTechnologies: 'Technologies',
     brandSME: 'SME',
     loginSubtitle: 'Sales, stock & credit book for small businesses',
     username: 'Username',
