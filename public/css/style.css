@@ -731,6 +731,20 @@ td.nowrap, th.nowrap { white-space: nowrap; }
     line-height: 1.45;
   }
   #print-area .rc-shop { text-align: center; font-size: 17px; font-weight: 800; letter-spacing: 0.3px; }
+.rc-logo {
+  display: inline-block;
+  min-width: 46px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #123a8f;
+  color: #ffb35c;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 1px;
+}
+.rc-barcoder { margin-top: 6px; }
+.rc-barcoder svg { width: 190px; height: auto; }
   #print-area .rc-center { text-align: center; }
   #print-area .rc-sub { font-size: 10.5px; color: #000; }
   #print-area .rc-hr { border-top: 1px dashed #000; margin: 4px 0; }

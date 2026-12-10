@@ -2949,9 +2949,24 @@ function parseReceiptCode(code) {
   return null;
 }
 
+window.resolveReceiptScan = async (code) => {
+  let id = parseReceiptCode(code);
+  if (id) return id;
+  const s = String(code || '').trim();
+  const m = s.match(/^(?:INV[- ]?)?(\d{3,})$/i);
+  if (m) {
+    try {
+      const no = 'INV-' + m[1].padStart(6, '0');
+      const r = await api('/api/sales/by-receipt/' + encodeURIComponent(no));
+      if (r && r.sale) return r.sale.id;
+    } catch (e) { /* পাওয়া যায়নি */ }
+  }
+  return null;
+};
+
 window.scanReceiptQr = () => {
   const handle = async (code) => {
-    const id = parseReceiptCode(code);
+    const id = await resolveReceiptScan(code);
     if (!id) {
       toast(t('scanNotReceipt'), true);
       return;
