@@ -597,7 +597,7 @@ async function run() {
     assert(serverSrc.includes("receiptNo: 'INV-'"), 'সার্ভারে রিসিট নম্বর তৈরি হয়');
     const rcptSrc = await (await fetch(BASE + '/js/receipt.js')).text();
     assert(rcptSrc.includes('sale.receiptNo') && rcptSrc.includes('rcptSeller'), 'রিসিটে রিসিট নং ও সেলস পার্সন কোডে আছে');
-    assert(rcptSrc.includes('rcpt=') && rcptSrc.includes('createDataURL'), 'রিসিটে QR কোড তৈরি হয়');
+    assert(!rcptSrc.includes('createDataURL') && !rcptSrc.includes('loadReceiptQr'), 'রিসিটে এখন বারকোড আছে, QR নেই');
     assert(appTxt.includes('scanReceiptQr') && appTxt.includes('showSaleRecord') && appTxt.includes('qaScanReceipt'), 'ড্যাশবোর্ডে রিসিট-স্ক্যান ও রেকর্ড ভিউ কোডে আছে');
     assert(i18nFull.includes('scanReceiptTitle') && i18nFull.includes('saleRecordTitle') && i18nFull.includes('scanNotReceipt'), 'রিসিট-স্ক্যান ভাষা কী আছে');
     assert(serverSrc.includes("route('GET', '/api/sales/:id'"), 'সেল-রেকর্ড API কোডে আছে');
@@ -651,9 +651,11 @@ async function run() {
     assert(appTxt.includes('renderSidebar') && appTxt.includes('sbNewPurchase') && appTxt.includes('openBarcodePick'), 'সাইডবার ও বারকোড-পিক কোডে আছে (app)');
     assert(i18nFull.includes('sbNewSale') && i18nFull.includes('sidebarTitle') && i18nFull.includes('barcodePrintTitle'), 'সাইডবার/বারকোড ভাষা কী আছে (i18n)');
     const idxSrc = await (await fetch(BASE + '/')).text();
-    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=35') && idxSrc.includes('topbar-barcode') && idxSrc.includes('topbar-top') && idxSrc.includes('topbar-controls'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
+    assert(idxSrc.includes('id="sidebar"') && idxSrc.includes('content-row') && idxSrc.includes('?v=37') && idxSrc.includes('topbar-barcode') && idxSrc.includes('topbar-top') && idxSrc.includes('topbar-controls'), 'index-এ সাইডবার লেআাউট, হেডার বারকোড বাটন ও নতুন বাস্ট আছে');
 
     // বারকোড: দোকানের নিজস্ব অক্ষর (NX বাদ) + হেডার বাটন (স্ট্যাটিক)
+    assert(appTxt.includes('pwEnhance') && appTxt.includes('pw-eye') && appTxt.includes('pwObserver'), 'সব পাসওয়ার্ড ফিল্ডে চোখ-আইকন (pwEnhance) কোডে আছে (app)');
+    assert(idxSrc.includes('>NEXORA</div>') && idxSrc.includes('TECHNOLOGIES') && !idxSrc.includes('topbar-logo'), 'লগইন ও টপবারে ইংরেজি টেক্সট লোগো NEXORA TECHNOLOGIES (index)');
     assert(appTxt.includes('shopInitials') && appTxt.includes('BN_INITIAL_MAP') && !appTxt.includes("'NX' + String(Date.now())"), 'অটো-বারকোড দোকানের নিজস্ব অক্ষর দিয়ে তৈরি হয় (app)');
     assert(appTxt.includes('topbar-barcode') && appTxt.includes("api('/api/products')"), 'হেডার বারকোড বাটন ও ফ্রেশ প্রোডাক্ট ফেচ কোডে আছে (app)');
 
@@ -933,11 +935,19 @@ async function run() {
     assert(appTxt.includes('updatePharmaDatalist') && appTxt.includes('pharmaAutoCompany') && appTxt.includes('pharma-med-list') && appTxt.includes('pickPharmaMed'), 'কোম্পানী সিলেক্টে ওষুধ ড্রপডাউন ও অ্যাটো-কোম্পানী কোডে আছে (app)');
     assert(i18nFull.includes('brandTechnologies'), 'লগইন ব্রান্ড ভাষা কী আছে (i18n)');
     assert(serverSrc.includes('company: product.company'), 'বিক্রির সময় ওষুধ কোম্পানি স্ন্যাপশট হয় (server)');
-    assert(rcptSrc.includes('receiptIsPharmacy') && rcptSrc.includes('rcptPharmaNote'), 'ফার্মেসি রিসিট কোডে আছে (receipt.js)');
-    assert(i18nFull.includes('rcptPharmaNote'), 'ফার্মেসি রিসিট ভাষা কী আছে (i18n)');
+    assert(rcptSrc.includes('receiptIsPharmacy') && rcptSrc.includes('rcptPharmaNote1') && rcptSrc.includes('rcptPharmaNote2') && rcptSrc.includes('rcptPharmaNote3') && !rcptSrc.includes('loadReceiptQr') && !rcptSrc.includes('qrImg'), 'ফার্মেসি রিসিট ৩ লাইনে কোডে আছে ও রিসিটে QR নেই (receipt.js)');
+    assert(i18nFull.includes('rcptPharmaNote1') && i18nFull.includes('rcptPharmaNote2') && i18nFull.includes('rcptPharmaNote3'), 'ফার্মেসি রিসিটের ৩ লাইনের ভাষা কী আছে (i18n)');
+    assert(appTxt.includes('err.SELL_LT_BUY') && appTxt.includes('sellEqBuyWarn'), 'বিক্রয়/ক্রয় মূল্য যাচাই কোডে আছে (app)');
+    assert(serverSrc.includes('SELL_LT_BUY'), 'সার্ভারে বিক্রয় মূল্য যাচাই আছে');
+    const gm = catSrc.match(/grocery: \[([\s\S]*?)\n    \],/);
+    const gCount = gm ? (gm[1].match(/'/g) || []).length / 2 : 0;
+    assert(gCount >= 300 && catSrc.includes('হারপিক') && catSrc.includes('ইলিশ মাছ'), 'সুপারমার্কেট/মুদি দোকানের সম্পূর্ণ ডাটাবেজ (' + gCount + ' আইটেম)');
     assert(rcptSrc.includes('nexoraCode128Canvas') && rcptSrc.includes('rcptThanksFor') && rcptSrc.includes('receiptLogoCanvas'), 'রিসিটে লোগো, বারকোড ও Thanks-for-choosing কোডে আছে (receipt.js)');
     assert(appTxt.includes('resolveReceiptScan') && serverSrc.includes('/api/sales/by-receipt/'), 'বারকোড স্ক্যান করে রিসিট খোলা যায় (app+server)');
 
+    token = shopToken;
+    r = await api('POST', '/api/products', { name: 'ভুল দাম প্রোডাক্ট', buyPrice: 100, sellPrice: 80, stock: 5 });
+    assert(r.status === 400 && r.data.error === 'SELL_LT_BUY', 'বিক্রয় মূল্য ক্রয় মূল্যের চেয়ে কম দিলে বাধা দেয়');
     console.log('\nসব টেস্ট শেষ।');
   } finally {
     server.kill();

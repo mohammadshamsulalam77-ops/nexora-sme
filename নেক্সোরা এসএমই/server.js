@@ -835,6 +835,9 @@ route('POST', '/api/products', async (req, res) => {
   if (!name) return send(res, 400, { error: 'NEED_PRODUCT_NAME' });
   const buyPrice = Number(body.buyPrice) || 0;
   const sellPrice = Number(body.sellPrice) || 0;
+  if (buyPrice > 0 && sellPrice > 0 && sellPrice < buyPrice) {
+    return send(res, 400, { error: 'SELL_LT_BUY' });
+  }
   const stock = Number(body.stock) || 0;
   const barcode = String(body.barcode || '').trim();
   const unit = String(body.unit || '').trim() || 'পিস';
@@ -885,6 +888,11 @@ route('POST', '/api/products/:id', async (req, res) => {
   if (body.name !== undefined) product.name = String(body.name).trim();
   if (body.barcode !== undefined) product.barcode = String(body.barcode).trim();
   if (body.buyPrice !== undefined) product.buyPrice = Number(body.buyPrice) || 0;
+  if (body.buyPrice !== undefined && body.sellPrice !== undefined) {
+    const nb = Number(body.buyPrice) || 0;
+    const ns = Number(body.sellPrice) || 0;
+    if (nb > 0 && ns > 0 && ns < nb) return send(res, 400, { error: 'SELL_LT_BUY' });
+  }
   if (body.sellPrice !== undefined) product.sellPrice = Number(body.sellPrice) || 0;
   if (body.stock !== undefined) product.stock = Number(body.stock) || 0;
   if (body.unit !== undefined) product.unit = String(body.unit).trim() || 'পিস';
